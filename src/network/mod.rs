@@ -20,8 +20,8 @@ use libp2p::{
         transport::{Boxed, timeout::TransportTimeout},
         upgrade::Version,
     },
-    dns,
-    identity::Keypair,
+    dns, identify,
+    identity::{Keypair, PublicKey},
     kad::{self, QueryResult, QueryStats, RecordKey, store::MemoryStore},
     metrics::Metrics,
     noise,
@@ -35,6 +35,13 @@ pub use self::dht::{Bootnode, RecordLookup};
 use self::{backoff::Backoff, event_loop::EventLoop};
 
 const STOPPED: &str = "the network event loop stopped";
+
+/// The same as Substrate nodes announce.
+const PROTOCOL_VERSION: &str = "/substrate/1.0";
+
+/// Lets node operators tell the monitor apart: a Substrate node logs the identify info of each
+/// peer at the trace level of `sub-libp2p`.
+const AGENT_VERSION: &str = concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION"));
 
 /// libp2p-tcp has no connect timeout of its own.
 const TCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -106,6 +113,7 @@ impl FromStr for NodeKey {
 #[derive(NetworkBehaviour)]
 struct Behaviour {
     kademlia: kad::Behaviour<MemoryStore>,
+    identify: identify::Behaviour,
 }
 
 /// Each command that starts a query carries the channel that the query's events go to. The
@@ -157,10 +165,18 @@ async fn swarm(
         .with_bandwidth_metrics(&mut registry)
         .with_behaviour(|key| Behaviour {
             kademlia: dht::kademlia(key.public().to_peer_id(), genesis_hash, bootnodes),
+            identify: identify(key.public()),
         })?
         .with_swarm_config(std::convert::identity)
         .with_connection_timeout(DIAL_TIMEOUT)
         .build())
+}
+
+fn identify(key: PublicKey) -> identify::Behaviour {
+    let config = identify::Config::new(PROTOCOL_VERSION.to_string(), key)
+        .with_agent_version(AGENT_VERSION.to_string());
+
+    identify::Behaviour::new(config)
 }
 
 fn transport(
