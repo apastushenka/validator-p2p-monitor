@@ -13,7 +13,8 @@ use std::{
     time::Duration,
 };
 
-use anyhow::bail;
+use anyhow::{Context, bail};
+use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::{EnvFilter, filter::LevelFilter};
 
 use crate::{chain::Chain, network::Network};
@@ -22,7 +23,11 @@ use crate::{chain::Chain, network::Network};
 async fn main() -> ExitCode {
     init_logging();
 
-    match run().await {
+    let result = tokio::select! {
+        result = run() => result,
+        result = shutdown_signal() => result,
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             tracing::error!("{}", message(&err));
@@ -61,6 +66,21 @@ async fn run() -> anyhow::Result<()> {
         result = work => result,
         _ = network_stopped => bail!("the network event loop stopped"),
     }
+}
+
+/// Ends on SIGTERM or Ctrl+C. In a container the monitor is PID 1, which gets no signal it has
+/// no handler for.
+async fn shutdown_signal() -> anyhow::Result<()> {
+    let mut terminate = signal(SignalKind::terminate()).context("failed to listen for SIGTERM")?;
+    let mut interrupt = signal(SignalKind::interrupt()).context("failed to listen for SIGINT")?;
+
+    let name = tokio::select! {
+        _ = terminate.recv() => "SIGTERM",
+        _ = interrupt.recv() => "SIGINT",
+    };
+    tracing::info!(signal = %name, "stopping");
+
+    Ok(())
 }
 
 /// The error chain without the causes the message already contains: a subxt error
