@@ -13,6 +13,7 @@ use std::{
     time::Duration,
 };
 
+use anyhow::bail;
 use tracing_subscriber::{EnvFilter, filter::LevelFilter};
 
 use crate::{chain::Chain, network::Network};
@@ -44,12 +45,22 @@ fn init_logging() {
 
 async fn run() -> anyhow::Result<()> {
     let cli = cli::parse();
+    let interval = Duration::from_secs(cli.check_interval_seconds);
+
     let chain = Chain::connect(&cli.rpc).await?;
     let network = Network::new(chain.genesis_hash(), &cli.bootnodes).await?;
-    network.join().await?;
 
-    let interval = Duration::from_secs(cli.check_interval_seconds);
-    service::run(chain, network, interval).await
+    let network_stopped = network.stopped();
+
+    let work = async {
+        network.join().await?;
+        service::run(chain, network, interval).await
+    };
+
+    tokio::select! {
+        result = work => result,
+        _ = network_stopped => bail!("the network event loop stopped"),
+    }
 }
 
 /// The error chain without the causes the message already contains: a subxt error

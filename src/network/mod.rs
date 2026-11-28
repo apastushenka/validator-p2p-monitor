@@ -48,6 +48,13 @@ impl Network {
         Ok(Self { commands, local_peer_id })
     }
 
+    /// Ends once the event loop has stopped, whether it returned or panicked: either way it drops
+    /// the receiving end of the commands.
+    pub fn stopped(&self) -> impl Future<Output = ()> + 'static {
+        let commands = self.commands.clone();
+        async move { commands.closed().await }
+    }
+
     async fn send(&self, command: Command) -> anyhow::Result<()> {
         self.commands.send(command).await.ok().context(STOPPED)
     }
