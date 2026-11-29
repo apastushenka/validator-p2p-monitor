@@ -7,6 +7,7 @@ use libp2p::{
     Swarm,
     futures::StreamExt,
     kad::{Event::OutboundQueryProgressed, QueryId},
+    metrics::{Metrics, Recorder},
     swarm::SwarmEvent,
 };
 use tokio::sync::mpsc;
@@ -17,14 +18,20 @@ pub struct EventLoop {
     swarm: Swarm<Behaviour>,
     commands: mpsc::Receiver<Command>,
     pending_queries: HashMap<QueryId, mpsc::UnboundedSender<Progress>>,
+    metrics: Metrics,
 }
 
 impl EventLoop {
-    pub fn new(swarm: Swarm<Behaviour>, commands: mpsc::Receiver<Command>) -> Self {
+    pub fn new(
+        swarm: Swarm<Behaviour>,
+        commands: mpsc::Receiver<Command>,
+        metrics: Metrics,
+    ) -> Self {
         Self {
             swarm,
             commands,
             pending_queries: HashMap::new(),
+            metrics,
         }
     }
 
@@ -54,9 +61,13 @@ impl EventLoop {
 
     /// Forward the event of a query to whoever started it, and forget the query after its last.
     fn handle_swarm_event(&mut self, event: SwarmEvent<BehaviourEvent>) {
-        let Ok(BehaviourEvent::Kademlia(OutboundQueryProgressed { id, result, stats, step })) =
-            event.try_into_behaviour_event()
-        else {
+        self.metrics.record(&event);
+        let Ok(BehaviourEvent::Kademlia(event)) = event.try_into_behaviour_event() else {
+            return;
+        };
+
+        self.metrics.record(&event);
+        let OutboundQueryProgressed { id, result, stats, step } = event else {
             return;
         };
         let Some(progress) = self.pending_queries.get(&id) else {

@@ -4,7 +4,10 @@
 mod api;
 mod metrics;
 
-use std::{net::SocketAddr, sync::Arc};
+use std::{
+    net::SocketAddr,
+    sync::{Arc, Mutex},
+};
 
 use prometheus_client::registry::Registry;
 use tokio::sync::watch;
@@ -15,7 +18,7 @@ use crate::cli::Cli;
 pub async fn serve(
     cli: &Cli,
     ready: watch::Receiver<bool>,
-    registry: Arc<Registry>,
+    registry: Arc<Mutex<Registry>>,
     token: CancellationToken,
 ) -> anyhow::Result<()> {
     let api_address = SocketAddr::new(cli.http_address, cli.http_port);

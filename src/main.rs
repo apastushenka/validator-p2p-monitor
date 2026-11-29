@@ -11,7 +11,7 @@ mod service;
 use std::{
     io::{self, IsTerminal},
     process::ExitCode,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -49,11 +49,11 @@ async fn run() -> anyhow::Result<()> {
     let shutdown = shutdown_signal()?;
     let token = CancellationToken::new();
     let (readiness, ready) = watch::channel(false);
-    let registry = Arc::new(Registry::default());
+    let registry = Arc::new(Mutex::new(Registry::default()));
 
     tokio::select! {
-        result = server::serve(&cli, ready, registry, token.clone()) => result,
-        result = monitor(&cli, readiness) => result,
+        result = server::serve(&cli, ready, registry.clone(), token.clone()) => result,
+        result = monitor(&cli, readiness, &registry) => result,
         _ = async {
             shutdown.await;
             token.cancel();
@@ -65,11 +65,15 @@ async fn run() -> anyhow::Result<()> {
     }
 }
 
-async fn monitor(cli: &Cli, readiness: watch::Sender<bool>) -> anyhow::Result<()> {
+async fn monitor(
+    cli: &Cli,
+    readiness: watch::Sender<bool>,
+    registry: &Mutex<Registry>,
+) -> anyhow::Result<()> {
     let interval = Duration::from_secs(cli.check_interval_seconds);
 
     let chain = Chain::connect(&cli.rpc).await?;
-    let network = Network::new(chain.genesis_hash(), &cli.bootnodes).await?;
+    let network = Network::new(chain.genesis_hash(), &cli.bootnodes, registry).await?;
 
     let network_stopped = network.stopped();
 

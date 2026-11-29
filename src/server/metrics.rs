@@ -1,4 +1,7 @@
-use std::{net::SocketAddr, sync::Arc};
+use std::{
+    net::SocketAddr,
+    sync::{Arc, Mutex},
+};
 
 use anyhow::Context;
 use axum::{
@@ -16,7 +19,7 @@ const CONTENT_TYPE: &str = "application/openmetrics-text; version=1.0.0; charset
 
 pub async fn serve(
     address: SocketAddr,
-    registry: Arc<Registry>,
+    registry: Arc<Mutex<Registry>>,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> anyhow::Result<()> {
     let listener = TcpListener::bind(address)
@@ -30,14 +33,19 @@ pub async fn serve(
         .context("the metrics server failed")
 }
 
-fn router(registry: Arc<Registry>) -> Router {
+fn router(registry: Arc<Mutex<Registry>>) -> Router {
     Router::new()
         .route("/metrics", get(metrics))
         .with_state(registry)
 }
 
-async fn metrics(State(registry): State<Arc<Registry>>) -> Result<impl IntoResponse, StatusCode> {
+async fn metrics(
+    State(registry): State<Arc<Mutex<Registry>>>,
+) -> Result<impl IntoResponse, StatusCode> {
     let mut body = String::new();
+    let registry = registry
+        .lock()
+        .expect("nothing panics while the registry is locked");
     encode(&mut body, &registry).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     Ok(([(header::CONTENT_TYPE, CONTENT_TYPE)], body))
