@@ -1,5 +1,6 @@
 mod account;
 mod address;
+mod api;
 mod chain;
 mod check;
 mod cli;
@@ -9,31 +10,111 @@ mod service;
 
 use std::{
     io::{self, IsTerminal},
+    net::SocketAddr,
     process::ExitCode,
     time::Duration,
 };
 
 use anyhow::{Context, bail};
-use tokio::signal::unix::{SignalKind, signal};
+use tokio::{
+    net::TcpListener,
+    signal::unix::{SignalKind, signal},
+    sync::watch,
+    time,
+};
+use tokio_util::sync::CancellationToken;
 use tracing_subscriber::{EnvFilter, filter::LevelFilter};
 
-use crate::{chain::Chain, network::Network};
+use crate::{chain::Chain, cli::Cli, network::Network};
+
+/// A graceful stop gets this much time, less than the 10 s that `docker stop` waits before it
+/// kills the process.
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(8);
 
 #[tokio::main]
 async fn main() -> ExitCode {
     init_logging();
 
-    let result = tokio::select! {
-        result = run() => result,
-        result = shutdown_signal() => result,
-    };
-    match result {
+    match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             tracing::error!("{}", message(&err));
             ExitCode::FAILURE
         }
     }
+}
+
+async fn run() -> anyhow::Result<()> {
+    let cli = cli::parse();
+    let shutdown = shutdown_signal()?;
+    let token = CancellationToken::new();
+    let (readiness, ready) = watch::channel(false);
+
+    tokio::select! {
+        result = serve(&cli, ready, token.clone().cancelled_owned()) => result,
+        result = monitor(&cli, readiness) => result,
+        _ = async {
+            shutdown.await;
+            token.cancel();
+            time::sleep(SHUTDOWN_TIMEOUT).await;
+        } => {
+            tracing::warn!("graceful shutdown timed out");
+            Ok(())
+        }
+    }
+}
+
+async fn serve(
+    cli: &Cli,
+    ready: watch::Receiver<bool>,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> anyhow::Result<()> {
+    let address = SocketAddr::new(cli.http_address, cli.http_port);
+    let listener = TcpListener::bind(address)
+        .await
+        .with_context(|| format!("failed to listen on {address}"))?;
+    tracing::info!(%address, "serving HTTP");
+
+    axum::serve(listener, api::router(ready))
+        .with_graceful_shutdown(shutdown)
+        .await
+        .context("the HTTP server failed")
+}
+
+async fn monitor(cli: &Cli, readiness: watch::Sender<bool>) -> anyhow::Result<()> {
+    let interval = Duration::from_secs(cli.check_interval_seconds);
+
+    let chain = Chain::connect(&cli.rpc).await?;
+    let network = Network::new(chain.genesis_hash(), &cli.bootnodes).await?;
+
+    let network_stopped = network.stopped();
+
+    let work = async {
+        network.join().await?;
+        let set = chain.current_validators().await?;
+        readiness.send_replace(true);
+        service::run(chain, network, set, interval).await
+    };
+
+    tokio::select! {
+        result = work => result,
+        _ = network_stopped => bail!("the network event loop stopped"),
+    }
+}
+
+/// The future ends on SIGTERM or Ctrl+C. In a container the monitor is PID 1, which gets no
+/// signal it has no handler for.
+fn shutdown_signal() -> anyhow::Result<impl Future<Output = ()>> {
+    let mut terminate = signal(SignalKind::terminate()).context("failed to listen for SIGTERM")?;
+    let mut interrupt = signal(SignalKind::interrupt()).context("failed to listen for SIGINT")?;
+
+    Ok(async move {
+        let name = tokio::select! {
+            _ = terminate.recv() => "SIGTERM",
+            _ = interrupt.recv() => "SIGINT",
+        };
+        tracing::info!(signal = %name, "stopping");
+    })
 }
 
 /// `RUST_LOG` sets the levels, and without it the level is `info`.
@@ -46,41 +127,6 @@ fn init_logging() {
         .with_env_filter(filter)
         .with_ansi(io::stdout().is_terminal())
         .init();
-}
-
-async fn run() -> anyhow::Result<()> {
-    let cli = cli::parse();
-    let interval = Duration::from_secs(cli.check_interval_seconds);
-
-    let chain = Chain::connect(&cli.rpc).await?;
-    let network = Network::new(chain.genesis_hash(), &cli.bootnodes).await?;
-
-    let network_stopped = network.stopped();
-
-    let work = async {
-        network.join().await?;
-        service::run(chain, network, interval).await
-    };
-
-    tokio::select! {
-        result = work => result,
-        _ = network_stopped => bail!("the network event loop stopped"),
-    }
-}
-
-/// Ends on SIGTERM or Ctrl+C. In a container the monitor is PID 1, which gets no signal it has
-/// no handler for.
-async fn shutdown_signal() -> anyhow::Result<()> {
-    let mut terminate = signal(SignalKind::terminate()).context("failed to listen for SIGTERM")?;
-    let mut interrupt = signal(SignalKind::interrupt()).context("failed to listen for SIGINT")?;
-
-    let name = tokio::select! {
-        _ = terminate.recv() => "SIGTERM",
-        _ = interrupt.recv() => "SIGINT",
-    };
-    tracing::info!(signal = %name, "stopping");
-
-    Ok(())
 }
 
 /// The error chain without the causes the message already contains: a subxt error
