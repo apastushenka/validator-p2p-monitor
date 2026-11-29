@@ -24,10 +24,10 @@ const MAX_SESSION_POLL: Duration = Duration::from_secs(10 * 60);
 pub async fn run(
     chain: Chain,
     network: Network,
-    set: ValidatorSet,
+    validator_set: ValidatorSet,
     interval: Duration,
 ) -> anyhow::Result<()> {
-    let ValidatorSet { session, validators } = set;
+    let ValidatorSet { session, validators } = validator_set;
     let session_poll = cmp::min(interval / 2, MAX_SESSION_POLL);
     // Polled alongside the checks, so that trouble with the RPC holds up only the next update of
     // the set, not the checks.
@@ -55,9 +55,14 @@ pub async fn run(
             Some((_, finished)) = checks.join_next() => {
                 finished??;
             }
-            Some(set) = validator_set_updates.next() => {
-                let (added, removed) = schedule.update(set.validators);
-                tracing::info!(session = set.session, added, removed, "updated the validator set");
+            Some(validator_set) = validator_set_updates.next() => {
+                let (added, removed) = schedule.update(validator_set.validators);
+                tracing::info!(
+                    session = validator_set.session,
+                    added,
+                    removed,
+                    "updated the validator set",
+                );
             }
         }
     }
@@ -87,10 +92,10 @@ fn watch_validator_set(
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
     stream::unfold((ticks, session), move |(mut ticks, session)| async move {
-        let set = next_validator_set(chain, &mut ticks, session).await;
-        let session = set.session;
+        let validator_set = next_validator_set(chain, &mut ticks, session).await;
+        let session = validator_set.session;
 
-        Some((set, (ticks, session)))
+        Some((validator_set, (ticks, session)))
     })
 }
 
@@ -99,8 +104,8 @@ fn watch_validator_set(
 async fn next_validator_set(chain: &Chain, ticks: &mut Interval, known: u32) -> ValidatorSet {
     loop {
         ticks.tick().await;
-        match read_validator_set(chain, known).await {
-            Ok(Some(set)) => return set,
+        match read_new_validator_set(chain, known).await {
+            Ok(Some(validator_set)) => return validator_set,
             Ok(None) => {}
             Err(err) => tracing::warn!(
                 "{}; the validator set stays as it was",
@@ -111,12 +116,12 @@ async fn next_validator_set(chain: &Chain, ticks: &mut Interval, known: u32) -> 
 }
 
 /// The validators of the current session, unless it is still `known`.
-async fn read_validator_set(chain: &Chain, known: u32) -> anyhow::Result<Option<ValidatorSet>> {
+async fn read_new_validator_set(chain: &Chain, known: u32) -> anyhow::Result<Option<ValidatorSet>> {
     let session = chain.current_session().await?;
 
     if session != known {
-        let set = chain.current_validators().await?;
-        Ok(Some(set))
+        let validator_set = chain.current_validator_set().await?;
+        Ok(Some(validator_set))
     } else {
         Ok(None)
     }
