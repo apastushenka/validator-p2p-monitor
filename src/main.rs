@@ -1,17 +1,15 @@
 mod account;
 mod address;
-mod api;
 mod chain;
 mod check;
 mod cli;
-mod metrics;
 mod network;
 mod record;
+mod server;
 mod service;
 
 use std::{
     io::{self, IsTerminal},
-    net::SocketAddr,
     process::ExitCode,
     sync::Arc,
     time::Duration,
@@ -20,7 +18,6 @@ use std::{
 use anyhow::{Context, bail};
 use prometheus_client::registry::Registry;
 use tokio::{
-    net::TcpListener,
     signal::unix::{SignalKind, signal},
     sync::watch,
     time,
@@ -55,7 +52,7 @@ async fn run() -> anyhow::Result<()> {
     let registry = Arc::new(Registry::default());
 
     tokio::select! {
-        result = serve(&cli, ready, registry, token.clone()) => result,
+        result = server::serve(&cli, ready, registry, token.clone()) => result,
         result = monitor(&cli, readiness) => result,
         _ = async {
             shutdown.await;
@@ -66,55 +63,6 @@ async fn run() -> anyhow::Result<()> {
             Ok(())
         }
     }
-}
-
-async fn serve(
-    cli: &Cli,
-    ready: watch::Receiver<bool>,
-    registry: Arc<Registry>,
-    token: CancellationToken,
-) -> anyhow::Result<()> {
-    // Joined rather than raced, so that a stop waits for both servers to close their connections.
-    tokio::try_join!(
-        serve_api(cli, ready, token.clone().cancelled_owned()),
-        serve_metrics(cli, registry, token.cancelled_owned()),
-    )?;
-
-    Ok(())
-}
-
-async fn serve_api(
-    cli: &Cli,
-    ready: watch::Receiver<bool>,
-    shutdown: impl Future<Output = ()> + Send + 'static,
-) -> anyhow::Result<()> {
-    let address = SocketAddr::new(cli.http_address, cli.http_port);
-    let listener = TcpListener::bind(address)
-        .await
-        .with_context(|| format!("failed to listen on {address}"))?;
-    tracing::info!(%address, "serving HTTP");
-
-    axum::serve(listener, api::router(ready))
-        .with_graceful_shutdown(shutdown)
-        .await
-        .context("the HTTP server failed")
-}
-
-async fn serve_metrics(
-    cli: &Cli,
-    registry: Arc<Registry>,
-    shutdown: impl Future<Output = ()> + Send + 'static,
-) -> anyhow::Result<()> {
-    let address = SocketAddr::new(cli.metrics_address, cli.metrics_port);
-    let listener = TcpListener::bind(address)
-        .await
-        .with_context(|| format!("failed to listen on {address}"))?;
-    tracing::info!(%address, "serving metrics");
-
-    axum::serve(listener, metrics::router(registry))
-        .with_graceful_shutdown(shutdown)
-        .await
-        .context("the metrics server failed")
 }
 
 async fn monitor(cli: &Cli, readiness: watch::Sender<bool>) -> anyhow::Result<()> {

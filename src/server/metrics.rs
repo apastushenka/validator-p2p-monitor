@@ -1,7 +1,6 @@
-//! The Prometheus metrics, on a server of their own: unlike the API, they are not for the public.
+use std::{net::SocketAddr, sync::Arc};
 
-use std::sync::Arc;
-
+use anyhow::Context;
 use axum::{
     Router,
     extract::State,
@@ -10,11 +9,28 @@ use axum::{
     routing::get,
 };
 use prometheus_client::{encoding::text::encode, registry::Registry};
+use tokio::net::TcpListener;
 
 /// prometheus-client writes OpenMetrics text.
 const CONTENT_TYPE: &str = "application/openmetrics-text; version=1.0.0; charset=utf-8";
 
-pub fn router(registry: Arc<Registry>) -> Router {
+pub async fn serve(
+    address: SocketAddr,
+    registry: Arc<Registry>,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> anyhow::Result<()> {
+    let listener = TcpListener::bind(address)
+        .await
+        .with_context(|| format!("failed to listen on {address}"))?;
+    tracing::info!(%address, "serving metrics");
+
+    axum::serve(listener, router(registry))
+        .with_graceful_shutdown(shutdown)
+        .await
+        .context("the metrics server failed")
+}
+
+fn router(registry: Arc<Registry>) -> Router {
     Router::new()
         .route("/metrics", get(metrics))
         .with_state(registry)
