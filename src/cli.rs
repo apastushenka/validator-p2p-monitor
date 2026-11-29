@@ -1,6 +1,6 @@
 //! The command line: every parameter of the monitor is a flag.
 
-use std::net::{IpAddr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use clap::Parser;
 
@@ -35,6 +35,14 @@ pub struct Cli {
     /// Port that the HTTP server listens on.
     #[arg(long, value_name = "PORT", default_value_t = 8080)]
     pub http_port: u16,
+
+    /// IP address that the metrics server listens on.
+    #[arg(long, value_name = "IP", default_value_t = IpAddr::V4(Ipv4Addr::LOCALHOST))]
+    pub metrics_address: IpAddr,
+
+    /// Port that the metrics server listens on.
+    #[arg(long, value_name = "PORT", default_value_t = 8615)]
+    pub metrics_port: u16,
 }
 
 /// Parse the process arguments, or exit with clap's own message and status.

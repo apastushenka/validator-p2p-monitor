@@ -18,6 +18,7 @@ ip_network = { version = "0.4.1" }
 itertools = { version = "0.14.0" }
 libp2p = { version = "0.57.1", features = ["dns", "ed25519", "kad", "macros", "noise", "tcp", "tokio", "websocket", "yamux"] }
 parity-scale-codec = { version = "3.7.5" }
+prometheus-client = { version = "0.25.2" }
 prost = { version = "0.14.6" }
 schnorrkel = { version = "0.11.5", default-features = false, features = ["getrandom"] }
 sha2 = { version = "0.11.1" }

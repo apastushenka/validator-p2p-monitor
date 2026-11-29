@@ -5403,6 +5403,7 @@ dependencies = [
  "itertools 0.14.0",
  "libp2p",
  "parity-scale-codec",
+ "prometheus-client",
  "prost",
  "schnorrkel",
  "sha2 0.11.1",
