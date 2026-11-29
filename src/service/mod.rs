@@ -104,7 +104,7 @@ fn watch_validator_set(
 async fn next_validator_set(chain: &Chain, ticks: &mut Interval, known: u32) -> ValidatorSet {
     loop {
         ticks.tick().await;
-        match read_validator_set(chain, known).await {
+        match read_new_validator_set(chain, known).await {
             Ok(Some(validator_set)) => return validator_set,
             Ok(None) => {}
             Err(err) => tracing::warn!(
@@ -116,11 +116,11 @@ async fn next_validator_set(chain: &Chain, ticks: &mut Interval, known: u32) -> 
 }
 
 /// The validators of the current session, unless it is still `known`.
-async fn read_validator_set(chain: &Chain, known: u32) -> anyhow::Result<Option<ValidatorSet>> {
+async fn read_new_validator_set(chain: &Chain, known: u32) -> anyhow::Result<Option<ValidatorSet>> {
     let session = chain.current_session().await?;
 
     if session != known {
-        let validator_set = chain.current_validators().await?;
+        let validator_set = chain.current_validator_set().await?;
         Ok(Some(validator_set))
     } else {
         Ok(None)

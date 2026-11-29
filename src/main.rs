@@ -91,7 +91,7 @@ async fn monitor(cli: &Cli, readiness: watch::Sender<bool>) -> anyhow::Result<()
 
     let work = async {
         network.join().await?;
-        let validator_set = chain.current_validators().await?;
+        let validator_set = chain.current_validator_set().await?;
         readiness.send_replace(true);
         service::run(chain, network, validator_set, interval).await
     };

@@ -66,8 +66,8 @@ impl Chain {
         with_deadline(read_session(&self.client)).await
     }
 
-    pub async fn current_validators(&self) -> anyhow::Result<ValidatorSet> {
-        with_deadline(read_validators(&self.client)).await
+    pub async fn current_validator_set(&self) -> anyhow::Result<ValidatorSet> {
+        with_deadline(read_validator_set(&self.client)).await
     }
 }
 
@@ -105,7 +105,9 @@ async fn read_session(client: &OnlineClient<SubstrateConfig>) -> anyhow::Result<
     fetch(&at, session::current_index()).await
 }
 
-async fn read_validators(client: &OnlineClient<SubstrateConfig>) -> anyhow::Result<ValidatorSet> {
+async fn read_validator_set(
+    client: &OnlineClient<SubstrateConfig>,
+) -> anyhow::Result<ValidatorSet> {
     let at = at_current_block(client).await?;
 
     let session = fetch(&at, session::current_index()).await?;
