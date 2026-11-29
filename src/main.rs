@@ -1,23 +1,23 @@
 mod account;
 mod address;
-mod api;
 mod chain;
 mod check;
 mod cli;
 mod network;
 mod record;
+mod server;
 mod service;
 
 use std::{
     io::{self, IsTerminal},
-    net::SocketAddr,
     process::ExitCode,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
 use anyhow::{Context, bail};
+use prometheus_client::registry::Registry;
 use tokio::{
-    net::TcpListener,
     signal::unix::{SignalKind, signal},
     sync::watch,
     time,
@@ -49,10 +49,11 @@ async fn run() -> anyhow::Result<()> {
     let shutdown = shutdown_signal()?;
     let token = CancellationToken::new();
     let (readiness, ready) = watch::channel(false);
+    let registry = Arc::new(Mutex::new(Registry::default()));
 
     tokio::select! {
-        result = serve(&cli, ready, token.clone().cancelled_owned()) => result,
-        result = monitor(&cli, readiness) => result,
+        result = server::serve(&cli, ready, registry.clone(), token.clone()) => result,
+        result = monitor(&cli, readiness, &registry) => result,
         _ = async {
             shutdown.await;
             token.cancel();
@@ -64,28 +65,15 @@ async fn run() -> anyhow::Result<()> {
     }
 }
 
-async fn serve(
+async fn monitor(
     cli: &Cli,
-    ready: watch::Receiver<bool>,
-    shutdown: impl Future<Output = ()> + Send + 'static,
+    readiness: watch::Sender<bool>,
+    registry: &Mutex<Registry>,
 ) -> anyhow::Result<()> {
-    let address = SocketAddr::new(cli.http_address, cli.http_port);
-    let listener = TcpListener::bind(address)
-        .await
-        .with_context(|| format!("failed to listen on {address}"))?;
-    tracing::info!(%address, "serving HTTP");
-
-    axum::serve(listener, api::router(ready))
-        .with_graceful_shutdown(shutdown)
-        .await
-        .context("the HTTP server failed")
-}
-
-async fn monitor(cli: &Cli, readiness: watch::Sender<bool>) -> anyhow::Result<()> {
     let interval = Duration::from_secs(cli.check_interval_seconds);
 
     let chain = Chain::connect(&cli.rpc).await?;
-    let network = Network::new(chain.genesis_hash(), &cli.bootnodes).await?;
+    let network = Network::new(chain.genesis_hash(), &cli.bootnodes, registry).await?;
 
     let network_stopped = network.stopped();
 

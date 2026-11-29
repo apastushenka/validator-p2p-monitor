@@ -9,7 +9,7 @@ mod dht;
 mod event_loop;
 mod global_only;
 
-use std::error::Error;
+use std::{error::Error, sync::Mutex};
 
 use anyhow::Context;
 use libp2p::{
@@ -18,10 +18,12 @@ use libp2p::{
     dns,
     identity::Keypair,
     kad::{self, QueryResult, QueryStats, RecordKey, store::MemoryStore},
+    metrics::Metrics,
     noise,
     swarm::NetworkBehaviour,
     tcp, websocket, yamux,
 };
+use prometheus_client::registry::Registry;
 use tokio::sync::mpsc;
 
 pub use self::dht::{Bootnode, RecordLookup};
@@ -38,12 +40,21 @@ pub struct Network {
 impl Network {
     /// Start the monitor's node in the background, as a DHT client, which neither stores records
     /// nor answers queries.
-    pub async fn new(genesis_hash: [u8; 32], bootnodes: &[Bootnode]) -> anyhow::Result<Self> {
-        let swarm = swarm(genesis_hash, bootnodes).await?;
+    pub async fn new(
+        genesis_hash: [u8; 32],
+        bootnodes: &[Bootnode],
+        registry: &Mutex<Registry>,
+    ) -> anyhow::Result<Self> {
+        let swarm = swarm(genesis_hash, bootnodes, registry).await?;
         let local_peer_id = *swarm.local_peer_id();
+        let metrics = Metrics::new(
+            &mut registry
+                .lock()
+                .expect("nothing panics while the registry is locked"),
+        );
 
         let (commands, receiver) = mpsc::channel(1);
-        tokio::spawn(EventLoop::new(swarm, receiver).run());
+        tokio::spawn(EventLoop::new(swarm, receiver, metrics).run());
 
         Ok(Self { commands, local_peer_id })
     }
@@ -86,10 +97,19 @@ struct Progress {
     last: bool,
 }
 
-async fn swarm(genesis_hash: [u8; 32], bootnodes: &[Bootnode]) -> anyhow::Result<Swarm<Behaviour>> {
+async fn swarm(
+    genesis_hash: [u8; 32],
+    bootnodes: &[Bootnode],
+    registry: &Mutex<Registry>,
+) -> anyhow::Result<Swarm<Behaviour>> {
     Ok(SwarmBuilder::with_new_identity()
         .with_tokio()
         .with_other_transport(transport)?
+        .with_bandwidth_metrics(
+            &mut registry
+                .lock()
+                .expect("nothing panics while the registry is locked"),
+        )
         .with_behaviour(|key| Behaviour {
             kademlia: dht::kademlia(key.public().to_peer_id(), genesis_hash, bootnodes),
         })?
@@ -130,9 +150,10 @@ fn transport(
 
 #[cfg(test)]
 mod tests {
-    use std::{io::ErrorKind, net::TcpListener};
+    use std::{io::ErrorKind, net::TcpListener, sync::Mutex};
 
     use libp2p::{Multiaddr, futures::StreamExt, swarm::SwarmEvent};
+    use prometheus_client::registry::Registry;
 
     use super::swarm;
 
@@ -142,7 +163,9 @@ mod tests {
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
 
-        let mut swarm = swarm([0; 32], &[]).await.unwrap();
+        let mut swarm = swarm([0; 32], &[], &Mutex::new(Registry::default()))
+            .await
+            .unwrap();
         for address in [
             format!("/ip4/127.0.0.1/tcp/{port}"),
             format!("/ip4/127.0.0.1/tcp/{port}/ws"),
