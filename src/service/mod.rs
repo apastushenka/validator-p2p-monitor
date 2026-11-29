@@ -21,8 +21,13 @@ use crate::{
 const MAX_SESSION_POLL: Duration = Duration::from_secs(10 * 60);
 
 /// The first check that fails stops the service.
-pub async fn run(chain: Chain, network: Network, interval: Duration) -> anyhow::Result<()> {
-    let ValidatorSet { session, validators } = chain.current_validators().await?;
+pub async fn run(
+    chain: Chain,
+    network: Network,
+    set: ValidatorSet,
+    interval: Duration,
+) -> anyhow::Result<()> {
+    let ValidatorSet { session, validators } = set;
     let session_poll = cmp::min(interval / 2, MAX_SESSION_POLL);
     // Polled alongside the checks, so that trouble with the RPC holds up only the next update of
     // the set, not the checks.

@@ -1,5 +1,6 @@
 mod account;
 mod address;
+mod api;
 mod chain;
 mod check;
 mod cli;
@@ -15,10 +16,10 @@ use std::{
 };
 
 use anyhow::{Context, bail};
-use axum::Router;
 use tokio::{
     net::TcpListener,
     signal::unix::{SignalKind, signal},
+    sync::watch,
 };
 use tracing_subscriber::{EnvFilter, filter::LevelFilter};
 
@@ -40,15 +41,17 @@ async fn main() -> ExitCode {
 async fn run() -> anyhow::Result<()> {
     let cli = cli::parse();
     let shutdown = shutdown_signal()?;
+    let (readiness, ready) = watch::channel(false);
 
     tokio::select! {
-        result = serve(&cli, shutdown) => result,
-        result = monitor(&cli) => result,
+        result = serve(&cli, ready, shutdown) => result,
+        result = monitor(&cli, readiness) => result,
     }
 }
 
 async fn serve(
     cli: &Cli,
+    ready: watch::Receiver<bool>,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> anyhow::Result<()> {
     let address = SocketAddr::new(cli.http_address, cli.http_port);
@@ -57,13 +60,13 @@ async fn serve(
         .with_context(|| format!("failed to listen on {address}"))?;
     tracing::info!(%address, "serving HTTP");
 
-    axum::serve(listener, Router::new())
+    axum::serve(listener, api::router(ready))
         .with_graceful_shutdown(shutdown)
         .await
         .context("the HTTP server failed")
 }
 
-async fn monitor(cli: &Cli) -> anyhow::Result<()> {
+async fn monitor(cli: &Cli, readiness: watch::Sender<bool>) -> anyhow::Result<()> {
     let interval = Duration::from_secs(cli.check_interval_seconds);
 
     let chain = Chain::connect(&cli.rpc).await?;
@@ -73,7 +76,9 @@ async fn monitor(cli: &Cli) -> anyhow::Result<()> {
 
     let work = async {
         network.join().await?;
-        service::run(chain, network, interval).await
+        let set = chain.current_validators().await?;
+        readiness.send_replace(true);
+        service::run(chain, network, set, interval).await
     };
 
     tokio::select! {
