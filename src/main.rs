@@ -20,10 +20,16 @@ use tokio::{
     net::TcpListener,
     signal::unix::{SignalKind, signal},
     sync::watch,
+    time,
 };
+use tokio_util::sync::CancellationToken;
 use tracing_subscriber::{EnvFilter, filter::LevelFilter};
 
 use crate::{chain::Chain, cli::Cli, network::Network};
+
+/// A graceful stop gets this much time, less than the 10 s that `docker stop` waits before it
+/// kills the process.
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(8);
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -41,11 +47,20 @@ async fn main() -> ExitCode {
 async fn run() -> anyhow::Result<()> {
     let cli = cli::parse();
     let shutdown = shutdown_signal()?;
+    let token = CancellationToken::new();
     let (readiness, ready) = watch::channel(false);
 
     tokio::select! {
-        result = serve(&cli, ready, shutdown) => result,
+        result = serve(&cli, ready, token.clone().cancelled_owned()) => result,
         result = monitor(&cli, readiness) => result,
+        _ = async {
+            shutdown.await;
+            token.cancel();
+            time::sleep(SHUTDOWN_TIMEOUT).await;
+        } => {
+            tracing::warn!("graceful shutdown timed out");
+            Ok(())
+        }
     }
 }
 
