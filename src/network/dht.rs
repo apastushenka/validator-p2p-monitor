@@ -102,7 +102,11 @@ impl Network {
                  belong to another chain"
             );
         }
-        tracing::info!(peers_answered = stats.num_successes(), "joined the DHT");
+        tracing::info!(
+            peer_id = %self.local_peer_id,
+            peers_answered = stats.num_successes(),
+            "joined the DHT",
+        );
 
         Ok(())
     }

@@ -4,7 +4,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use clap::Parser;
 
-use crate::network::Bootnode;
+use crate::network::{Bootnode, NodeKey};
 
 #[derive(Parser)]
 #[command(version)]
@@ -17,6 +17,11 @@ pub struct Cli {
     /// that end in /p2p/<peer id>, such as the bootNodes of the chain spec.
     #[arg(long, value_name = "ADDR", num_args = 1.., required = true)]
     pub bootnodes: Vec<Bootnode>,
+
+    /// Secret ed25519 key of the monitor's node, as in the node's own --node-key: 32 bytes in
+    /// hex, with or without 0x. Without it, the peer id changes at every start.
+    #[arg(long, value_name = "HEX")]
+    pub node_key: Option<NodeKey>,
 
     /// How often each validator is checked, in seconds, from 120 to 3600 (an hour). After the
     /// start, the first check of every validator begins within one interval.
