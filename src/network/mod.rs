@@ -9,12 +9,16 @@ mod dht;
 mod dial_filter;
 mod event_loop;
 
-use std::{error::Error, str::FromStr, sync::Mutex};
+use std::{error::Error, str::FromStr, sync::Mutex, time::Duration};
 
 use anyhow::Context;
 use libp2p::{
     PeerId, Swarm, SwarmBuilder, Transport,
-    core::{muxing::StreamMuxerBox, transport::Boxed, upgrade::Version},
+    core::{
+        muxing::StreamMuxerBox,
+        transport::{Boxed, timeout::TransportTimeout},
+        upgrade::Version,
+    },
     dns,
     identity::Keypair,
     kad::{self, QueryResult, QueryStats, RecordKey, store::MemoryStore},
@@ -30,6 +34,15 @@ pub use self::dht::{Bootnode, RecordLookup};
 use self::event_loop::EventLoop;
 
 const STOPPED: &str = "the network event loop stopped";
+
+/// libp2p-tcp has no connect timeout of its own.
+const TCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The dial of one address, handshake included: longer than the TCP connect timeout, so that a
+/// node that took the connection but is slow with the handshake still gets through.
+const DIAL_TIMEOUT: Duration = Duration::from_secs(20);
+
+const _: () = assert!(TCP_CONNECT_TIMEOUT.as_secs() < DIAL_TIMEOUT.as_secs());
 
 #[derive(Clone)]
 pub struct Network {
@@ -134,21 +147,18 @@ async fn swarm(
         .with_behaviour(|key| Behaviour {
             kademlia: dht::kademlia(key.public().to_peer_id(), genesis_hash, bootnodes),
         })?
+        .with_swarm_config(std::convert::identity)
+        .with_connection_timeout(DIAL_TIMEOUT)
         .build())
 }
 
 fn transport(
     key: &Keypair,
 ) -> Result<Boxed<(PeerId, StreamMuxerBox)>, Box<dyn Error + Send + Sync>> {
-    // Peers announce their loopback and private addresses too, and a dial to one of those reaches
-    // this machine or its network, so only global addresses are dialed. The filter sits right above
-    // TCP and under DNS, so it checks the address that a name resolves to.
-    let tcp = || dial_filter::Transport::new(tcp::tokio::Transport::new(tcp::Config::default()));
-
     // DNS sits above the handshake, as in libp2p's builder: when a resolved address takes the TCP
     // connection but fails the handshake, DNS goes on to the next one.
     let plain = dns::tokio::Transport::system(
-        tcp()
+        tcp_transport()
             .upgrade(Version::V1Lazy)
             .authenticate(noise::Config::new(key)?)
             .multiplex(yamux::Config::default()),
@@ -157,7 +167,7 @@ fn transport(
     // A node listens on WebSocket instead of plain TCP unless it is a validator or sets
     // --listen-addr, and a validator may set a WebSocket address there too. WebSocket needs DNS
     // under it rather than above, as TLS takes the host name of a /dns address.
-    let websocket = websocket::Config::new(dns::tokio::Transport::system(tcp())?)
+    let websocket = websocket::Config::new(dns::tokio::Transport::system(tcp_transport())?)
         .upgrade(Version::V1Lazy)
         .authenticate(noise::Config::new(key)?)
         .multiplex(yamux::Config::default());
@@ -167,6 +177,16 @@ fn transport(
         .or_transport(plain.map(|(peer_id, muxer), _| (peer_id, StreamMuxerBox::new(muxer))))
         .map(|either, _| either.into_inner())
         .boxed())
+}
+
+/// Peers announce their loopback and private addresses too, and a dial to one of those reaches
+/// this machine or its network, so only global addresses are dialed. The filter sits under DNS,
+/// so it checks the address that a name resolves to.
+fn tcp_transport() -> dial_filter::Transport<TransportTimeout<tcp::tokio::Transport>> {
+    dial_filter::Transport::new(TransportTimeout::with_outgoing_timeout(
+        tcp::tokio::Transport::new(tcp::Config::default()),
+        TCP_CONNECT_TIMEOUT,
+    ))
 }
 
 #[cfg(test)]
