@@ -6,8 +6,8 @@
 //! through [`Network`], one command per network operation.
 
 mod dht;
+mod dial_filter;
 mod event_loop;
-mod global_only;
 
 use std::{error::Error, str::FromStr, sync::Mutex};
 
@@ -143,7 +143,7 @@ fn transport(
     // Peers announce their loopback and private addresses too, and a dial to one of those reaches
     // this machine or its network, so only global addresses are dialed. The filter sits right above
     // TCP and under DNS, so it checks the address that a name resolves to.
-    let tcp = || global_only::Transport::new(tcp::tokio::Transport::new(tcp::Config::default()));
+    let tcp = || dial_filter::Transport::new(tcp::tokio::Transport::new(tcp::Config::default()));
 
     // DNS sits above the handshake, as in libp2p's builder: when a resolved address takes the TCP
     // connection but fails the handshake, DNS goes on to the next one.
