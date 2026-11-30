@@ -73,7 +73,13 @@ async fn monitor(
     let interval = Duration::from_secs(cli.check_interval_seconds);
 
     let chain = Chain::connect(&cli.rpc).await?;
-    let network = Network::new(chain.genesis_hash(), &cli.bootnodes, registry).await?;
+    let network = Network::new(
+        cli.node_key.as_ref(),
+        chain.genesis_hash(),
+        &cli.bootnodes,
+        registry,
+    )
+    .await?;
 
     let network_stopped = network.stopped();
 

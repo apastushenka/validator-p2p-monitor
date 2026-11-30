@@ -9,7 +9,7 @@ mod dht;
 mod event_loop;
 mod global_only;
 
-use std::{error::Error, sync::Mutex};
+use std::{error::Error, str::FromStr, sync::Mutex};
 
 use anyhow::Context;
 use libp2p::{
@@ -41,11 +41,12 @@ impl Network {
     /// Start the monitor's node in the background, as a DHT client, which neither stores records
     /// nor answers queries.
     pub async fn new(
+        node_key: Option<&NodeKey>,
         genesis_hash: [u8; 32],
         bootnodes: &[Bootnode],
         registry: &Mutex<Registry>,
     ) -> anyhow::Result<Self> {
-        let swarm = swarm(genesis_hash, bootnodes, registry).await?;
+        let swarm = swarm(node_key, genesis_hash, bootnodes, registry).await?;
         let local_peer_id = *swarm.local_peer_id();
         let metrics = Metrics::new(
             &mut registry
@@ -68,6 +69,23 @@ impl Network {
 
     async fn send(&self, command: Command) -> anyhow::Result<()> {
         self.commands.send(command).await.ok().context(STOPPED)
+    }
+}
+
+#[derive(Clone)]
+pub struct NodeKey(Keypair);
+
+impl FromStr for NodeKey {
+    type Err = String;
+
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        let mut secret = [0; 32];
+        hex::decode_to_slice(input.strip_prefix("0x").unwrap_or(input), &mut secret)
+            .map_err(|_| "expected 32 bytes in hex, with or without 0x".to_string())?;
+        let keypair = Keypair::ed25519_from_bytes(&mut secret)
+            .expect("any 32 bytes are an ed25519 secret key");
+
+        Ok(Self(keypair))
     }
 }
 
@@ -98,11 +116,14 @@ struct Progress {
 }
 
 async fn swarm(
+    node_key: Option<&NodeKey>,
     genesis_hash: [u8; 32],
     bootnodes: &[Bootnode],
     registry: &Mutex<Registry>,
 ) -> anyhow::Result<Swarm<Behaviour>> {
-    Ok(SwarmBuilder::with_new_identity()
+    let keypair = node_key.map_or_else(Keypair::generate_ed25519, |key| key.0.clone());
+
+    Ok(SwarmBuilder::with_existing_identity(keypair)
         .with_tokio()
         .with_other_transport(transport)?
         .with_bandwidth_metrics(
@@ -155,7 +176,37 @@ mod tests {
     use libp2p::{Multiaddr, futures::StreamExt, swarm::SwarmEvent};
     use prometheus_client::registry::Registry;
 
-    use super::swarm;
+    use super::{NodeKey, swarm};
+
+    /// Test 1 of RFC 8032, with the peer id of its public key computed outside libp2p.
+    const SECRET: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+    const PEER_ID: &str = "12D3KooWQK1wnefoLrcVHbbnf5tLzbopUd3K3bFAoJpA7YJgL5pV";
+
+    fn peer_id(key: &str) -> Result<String, String> {
+        key.parse::<NodeKey>()
+            .map(|key| key.0.public().to_peer_id().to_string())
+    }
+
+    #[test]
+    fn node_key_gives_peer_id_of_its_public_key() {
+        assert_eq!(peer_id(SECRET).unwrap(), PEER_ID);
+    }
+
+    #[test]
+    fn node_key_takes_0x_prefix() {
+        assert_eq!(peer_id(&format!("0x{SECRET}")).unwrap(), PEER_ID);
+    }
+
+    #[test]
+    fn node_key_of_wrong_length_is_rejected() {
+        assert!(peer_id(&SECRET[2..]).is_err());
+        assert!(peer_id(&format!("{SECRET}00")).is_err());
+    }
+
+    #[test]
+    fn node_key_that_is_not_hex_is_rejected() {
+        assert!(peer_id(&SECRET.replace('9', "g")).is_err());
+    }
 
     #[tokio::test]
     async fn service_on_loopback_gets_no_connection() {
@@ -163,7 +214,7 @@ mod tests {
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
 
-        let mut swarm = swarm([0; 32], &[], &Mutex::new(Registry::default()))
+        let mut swarm = swarm(None, [0; 32], &[], &Mutex::new(Registry::default()))
             .await
             .unwrap();
         for address in [
