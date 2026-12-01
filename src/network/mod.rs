@@ -112,8 +112,8 @@ impl FromStr for NodeKey {
 
 #[derive(NetworkBehaviour)]
 struct Behaviour {
-    kademlia: kad::Behaviour<MemoryStore>,
     identify: identify::Behaviour,
+    kademlia: kad::Behaviour<MemoryStore>,
 }
 
 /// Each command that starts a query carries the channel that the query's events go to. The
@@ -164,8 +164,8 @@ async fn swarm(
         .with_other_transport(|key| transport(key, &backoff, &filter_metrics))?
         .with_bandwidth_metrics(&mut registry)
         .with_behaviour(|key| Behaviour {
-            kademlia: dht::kademlia(key.public().to_peer_id(), genesis_hash, bootnodes),
             identify: identify(key.public()),
+            kademlia: dht::kademlia(key.public().to_peer_id(), genesis_hash, bootnodes),
         })?
         .with_swarm_config(std::convert::identity)
         .with_connection_timeout(DIAL_TIMEOUT)
