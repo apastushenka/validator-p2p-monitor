@@ -10,12 +10,7 @@ mod dht;
 mod dial_filter;
 mod event_loop;
 
-use std::{
-    error::Error,
-    str::FromStr,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{error::Error, str::FromStr, sync::Mutex, time::Duration};
 
 use anyhow::Context;
 use libp2p::{
@@ -144,10 +139,10 @@ async fn swarm(
 ) -> anyhow::Result<Swarm<Behaviour>> {
     let keypair = node_key.map_or_else(Keypair::generate_ed25519, |key| key.0.clone());
     // Boot nodes stay dialable, so that the monitor finds its way back after an outage.
-    let backoff = Arc::new(Backoff::new(
+    let backoff = Backoff::new(
         dial_backoff,
         bootnodes.iter().map(|bootnode| bootnode.peer_id).collect(),
-    ));
+    );
 
     Ok(SwarmBuilder::with_existing_identity(keypair)
         .with_tokio()
@@ -167,7 +162,7 @@ async fn swarm(
 
 fn transport(
     key: &Keypair,
-    backoff: &Arc<Backoff>,
+    backoff: &Backoff,
 ) -> Result<Boxed<(PeerId, StreamMuxerBox)>, Box<dyn Error + Send + Sync>> {
     // DNS sits above the handshake, as in libp2p's builder: when a resolved address takes the TCP
     // connection but fails the handshake, DNS goes on to the next one.
@@ -199,7 +194,7 @@ fn transport(
 /// this machine or its network, so only global addresses are dialed. The filter sits under DNS
 /// and over the connect timeout, so it sees resolved addresses and timeouts.
 fn tcp_transport(
-    backoff: Arc<Backoff>,
+    backoff: Backoff,
 ) -> dial_filter::Transport<TransportTimeout<tcp::tokio::Transport>> {
     dial_filter::Transport::new(
         TransportTimeout::with_outgoing_timeout(

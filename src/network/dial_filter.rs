@@ -4,7 +4,6 @@
 
 use std::{
     pin::Pin,
-    sync::Arc,
     task::{Context, Poll},
 };
 
@@ -19,11 +18,11 @@ use crate::address::is_global;
 
 pub struct Transport<T> {
     inner: T,
-    backoff: Arc<Backoff>,
+    backoff: Backoff,
 }
 
 impl<T> Transport<T> {
-    pub fn new(inner: T, backoff: Arc<Backoff>) -> Self {
+    pub fn new(inner: T, backoff: Backoff) -> Self {
         Self { inner, backoff }
     }
 }

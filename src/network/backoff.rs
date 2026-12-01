@@ -4,7 +4,7 @@ use std::{
     collections::{HashMap, HashSet},
     io,
     net::SocketAddr,
-    sync::{Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
 
@@ -15,13 +15,14 @@ use crate::address::{peer_id, socket_addr};
 
 const SWEEP_INTERVAL: Duration = Duration::from_secs(60);
 
-pub(super) type ConnectError = TransportTimeoutError<io::Error>;
+pub type ConnectError = TransportTimeoutError<io::Error>;
 
 /// Keyed by IP and port: a silent port is dead for any peer id.
+#[derive(Clone)]
 pub struct Backoff {
     duration: Duration,
-    exempt: HashSet<PeerId>,
-    state: Mutex<State>,
+    exempt: Arc<HashSet<PeerId>>,
+    state: Arc<Mutex<State>>,
 }
 
 struct State {
@@ -33,15 +34,12 @@ impl Backoff {
     pub fn new(duration: Duration, exempt: HashSet<PeerId>) -> Self {
         Self {
             duration,
-            exempt,
-            state: Mutex::new(State {
-                backed_off_until: HashMap::new(),
-                last_sweep: Instant::now(),
-            }),
+            exempt: Arc::new(exempt),
+            state: Arc::new(Mutex::new(State::new())),
         }
     }
 
-    pub(super) fn is_backed_off(&self, address: &Multiaddr) -> bool {
+    pub fn is_backed_off(&self, address: &Multiaddr) -> bool {
         let Some(socket) = self.tracked(address) else {
             return false;
         };
@@ -52,7 +50,7 @@ impl Backoff {
             .is_some_and(|until| Instant::now() < *until)
     }
 
-    pub(super) fn on_dial_result<T>(&self, address: &Multiaddr, result: &Result<T, ConnectError>) {
+    pub fn on_dial_result<T>(&self, address: &Multiaddr, result: &Result<T, ConnectError>) {
         let Some(socket) = self.tracked(address) else {
             return;
         };
@@ -85,6 +83,13 @@ impl Backoff {
 }
 
 impl State {
+    fn new() -> Self {
+        Self {
+            backed_off_until: HashMap::new(),
+            last_sweep: Instant::now(),
+        }
+    }
+
     fn add(&mut self, socket: SocketAddr, reason: Reason, until: Instant) {
         self.backed_off_until.insert(socket, until);
         tracing::debug!(address = %socket, ?reason, "backed off from a failed address");
