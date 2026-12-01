@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use libp2p::{
     Swarm,
     futures::StreamExt,
-    kad::{Event::OutboundQueryProgressed, QueryId},
+    identify,
+    kad::{self, Event::OutboundQueryProgressed, QueryId},
     metrics::{Metrics, Recorder},
     swarm::SwarmEvent,
 };
@@ -59,13 +60,21 @@ impl EventLoop {
         self.pending_queries.insert(query, progress);
     }
 
-    /// Forward the event of a query to whoever started it, and forget the query after its last.
     fn handle_swarm_event(&mut self, event: SwarmEvent<BehaviourEvent>) {
         self.metrics.record(&event);
-        let Ok(BehaviourEvent::Kademlia(event)) = event.try_into_behaviour_event() else {
-            return;
-        };
+        match event.try_into_behaviour_event() {
+            Ok(BehaviourEvent::Identify(event)) => self.handle_identify_event(event),
+            Ok(BehaviourEvent::Kademlia(event)) => self.handle_kademlia_event(event),
+            Err(_) => {}
+        }
+    }
 
+    fn handle_identify_event(&mut self, event: identify::Event) {
+        self.metrics.record(&event);
+    }
+
+    /// Forward the event of a query to whoever started it, and forget the query after its last.
+    fn handle_kademlia_event(&mut self, event: kad::Event) {
         self.metrics.record(&event);
         let OutboundQueryProgressed { id, result, stats, step } = event else {
             return;
