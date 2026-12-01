@@ -78,6 +78,7 @@ async fn monitor(
         chain.genesis_hash(),
         &cli.bootnodes,
         registry,
+        interval,
     )
     .await?;
 

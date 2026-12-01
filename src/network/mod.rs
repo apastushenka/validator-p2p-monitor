@@ -5,11 +5,17 @@
 //! the swarm and runs for as long as the monitor does; the rest of the monitor reaches it
 //! through [`Network`], one command per network operation.
 
+mod backoff;
 mod dht;
 mod dial_filter;
 mod event_loop;
 
-use std::{error::Error, str::FromStr, sync::Mutex, time::Duration};
+use std::{
+    error::Error,
+    str::FromStr,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use anyhow::Context;
 use libp2p::{
@@ -31,7 +37,7 @@ use prometheus_client::registry::Registry;
 use tokio::sync::mpsc;
 
 pub use self::dht::{Bootnode, RecordLookup};
-use self::event_loop::EventLoop;
+use self::{backoff::Backoff, event_loop::EventLoop};
 
 const STOPPED: &str = "the network event loop stopped";
 
@@ -58,8 +64,9 @@ impl Network {
         genesis_hash: [u8; 32],
         bootnodes: &[Bootnode],
         registry: &Mutex<Registry>,
+        dial_backoff: Duration,
     ) -> anyhow::Result<Self> {
-        let swarm = swarm(node_key, genesis_hash, bootnodes, registry).await?;
+        let swarm = swarm(node_key, genesis_hash, bootnodes, registry, dial_backoff).await?;
         let local_peer_id = *swarm.local_peer_id();
         let metrics = Metrics::new(
             &mut registry
@@ -133,12 +140,18 @@ async fn swarm(
     genesis_hash: [u8; 32],
     bootnodes: &[Bootnode],
     registry: &Mutex<Registry>,
+    dial_backoff: Duration,
 ) -> anyhow::Result<Swarm<Behaviour>> {
     let keypair = node_key.map_or_else(Keypair::generate_ed25519, |key| key.0.clone());
+    // Boot nodes stay dialable, so that the monitor finds its way back after an outage.
+    let backoff = Arc::new(Backoff::new(
+        dial_backoff,
+        bootnodes.iter().map(|bootnode| bootnode.peer_id).collect(),
+    ));
 
     Ok(SwarmBuilder::with_existing_identity(keypair)
         .with_tokio()
-        .with_other_transport(transport)?
+        .with_other_transport(|key| transport(key, &backoff))?
         .with_bandwidth_metrics(
             &mut registry
                 .lock()
@@ -154,11 +167,12 @@ async fn swarm(
 
 fn transport(
     key: &Keypair,
+    backoff: &Arc<Backoff>,
 ) -> Result<Boxed<(PeerId, StreamMuxerBox)>, Box<dyn Error + Send + Sync>> {
     // DNS sits above the handshake, as in libp2p's builder: when a resolved address takes the TCP
     // connection but fails the handshake, DNS goes on to the next one.
     let plain = dns::tokio::Transport::system(
-        tcp_transport()
+        tcp_transport(backoff.clone())
             .upgrade(Version::V1Lazy)
             .authenticate(noise::Config::new(key)?)
             .multiplex(yamux::Config::default()),
@@ -167,10 +181,12 @@ fn transport(
     // A node listens on WebSocket instead of plain TCP unless it is a validator or sets
     // --listen-addr, and a validator may set a WebSocket address there too. WebSocket needs DNS
     // under it rather than above, as TLS takes the host name of a /dns address.
-    let websocket = websocket::Config::new(dns::tokio::Transport::system(tcp_transport())?)
-        .upgrade(Version::V1Lazy)
-        .authenticate(noise::Config::new(key)?)
-        .multiplex(yamux::Config::default());
+    let websocket = websocket::Config::new(dns::tokio::Transport::system(tcp_transport(
+        backoff.clone(),
+    ))?)
+    .upgrade(Version::V1Lazy)
+    .authenticate(noise::Config::new(key)?)
+    .multiplex(yamux::Config::default());
 
     Ok(websocket
         .map(|(peer_id, muxer), _| (peer_id, StreamMuxerBox::new(muxer)))
@@ -180,18 +196,23 @@ fn transport(
 }
 
 /// Peers announce their loopback and private addresses too, and a dial to one of those reaches
-/// this machine or its network, so only global addresses are dialed. The filter sits under DNS,
-/// so it checks the address that a name resolves to.
-fn tcp_transport() -> dial_filter::Transport<TransportTimeout<tcp::tokio::Transport>> {
-    dial_filter::Transport::new(TransportTimeout::with_outgoing_timeout(
-        tcp::tokio::Transport::new(tcp::Config::default()),
-        TCP_CONNECT_TIMEOUT,
-    ))
+/// this machine or its network, so only global addresses are dialed. The filter sits under DNS
+/// and over the connect timeout, so it sees resolved addresses and timeouts.
+fn tcp_transport(
+    backoff: Arc<Backoff>,
+) -> dial_filter::Transport<TransportTimeout<tcp::tokio::Transport>> {
+    dial_filter::Transport::new(
+        TransportTimeout::with_outgoing_timeout(
+            tcp::tokio::Transport::new(tcp::Config::default()),
+            TCP_CONNECT_TIMEOUT,
+        ),
+        backoff,
+    )
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{io::ErrorKind, net::TcpListener, sync::Mutex};
+    use std::{io::ErrorKind, net::TcpListener, sync::Mutex, time::Duration};
 
     use libp2p::{Multiaddr, futures::StreamExt, swarm::SwarmEvent};
     use prometheus_client::registry::Registry;
@@ -234,9 +255,15 @@ mod tests {
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
 
-        let mut swarm = swarm(None, [0; 32], &[], &Mutex::new(Registry::default()))
-            .await
-            .unwrap();
+        let mut swarm = swarm(
+            None,
+            [0; 32],
+            &[],
+            &Mutex::new(Registry::default()),
+            Duration::from_secs(600),
+        )
+        .await
+        .unwrap();
         for address in [
             format!("/ip4/127.0.0.1/tcp/{port}"),
             format!("/ip4/127.0.0.1/tcp/{port}/ws"),
