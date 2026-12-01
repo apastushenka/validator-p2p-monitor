@@ -5,18 +5,23 @@
 //! the swarm and runs for as long as the monitor does; the rest of the monitor reaches it
 //! through [`Network`], one command per network operation.
 
+mod backoff;
 mod dht;
+mod dial_filter;
 mod event_loop;
-mod global_only;
 
-use std::{error::Error, str::FromStr, sync::Mutex};
+use std::{error::Error, str::FromStr, sync::Mutex, time::Duration};
 
 use anyhow::Context;
 use libp2p::{
     PeerId, Swarm, SwarmBuilder, Transport,
-    core::{muxing::StreamMuxerBox, transport::Boxed, upgrade::Version},
-    dns,
-    identity::Keypair,
+    core::{
+        muxing::StreamMuxerBox,
+        transport::{Boxed, timeout::TransportTimeout},
+        upgrade::Version,
+    },
+    dns, identify,
+    identity::{Keypair, PublicKey},
     kad::{self, QueryResult, QueryStats, RecordKey, store::MemoryStore},
     metrics::Metrics,
     noise,
@@ -27,9 +32,24 @@ use prometheus_client::registry::Registry;
 use tokio::sync::mpsc;
 
 pub use self::dht::{Bootnode, RecordLookup};
-use self::event_loop::EventLoop;
+use self::{backoff::Backoff, event_loop::EventLoop};
 
 const STOPPED: &str = "the network event loop stopped";
+
+/// The same as Substrate nodes announce.
+const PROTOCOL_VERSION: &str = "/substrate/1.0";
+
+/// Lets node operators tell the monitor apart: a Substrate node logs the identify info of each
+/// peer at the trace level of `sub-libp2p`.
+const AGENT_VERSION: &str = concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION"));
+
+/// libp2p-tcp has no connect timeout of its own.
+const TCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The swarm starts this timeout for all addresses of a peer at once but dials only
+/// `dial_concurrency_factor` of them at a time, 8 by default, so it lets six waves of TCP connect
+/// timeouts run out and the backoff see each dead address.
+const DIAL_TIMEOUT: Duration = Duration::from_secs(6 * TCP_CONNECT_TIMEOUT.as_secs());
 
 #[derive(Clone)]
 pub struct Network {
@@ -44,9 +64,10 @@ impl Network {
         node_key: Option<&NodeKey>,
         genesis_hash: [u8; 32],
         bootnodes: &[Bootnode],
+        dial_backoff: Duration,
         registry: &Mutex<Registry>,
     ) -> anyhow::Result<Self> {
-        let swarm = swarm(node_key, genesis_hash, bootnodes, registry).await?;
+        let swarm = swarm(node_key, genesis_hash, bootnodes, dial_backoff, registry).await?;
         let local_peer_id = *swarm.local_peer_id();
         let metrics = Metrics::new(
             &mut registry
@@ -91,6 +112,7 @@ impl FromStr for NodeKey {
 
 #[derive(NetworkBehaviour)]
 struct Behaviour {
+    identify: identify::Behaviour,
     kademlia: kad::Behaviour<MemoryStore>,
 }
 
@@ -119,36 +141,53 @@ async fn swarm(
     node_key: Option<&NodeKey>,
     genesis_hash: [u8; 32],
     bootnodes: &[Bootnode],
+    dial_backoff: Duration,
     registry: &Mutex<Registry>,
 ) -> anyhow::Result<Swarm<Behaviour>> {
     let keypair = node_key.map_or_else(Keypair::generate_ed25519, |key| key.0.clone());
 
+    let mut registry = registry
+        .lock()
+        .expect("nothing panics while the registry is locked");
+    let monitor_registry = registry.sub_registry_with_prefix("validator_p2p");
+    let filter_metrics = dial_filter::Metrics::new(monitor_registry);
+
+    // Boot nodes stay dialable, so that the monitor finds its way back after an outage.
+    let backoff = Backoff::new(
+        dial_backoff,
+        bootnodes.iter().map(|bootnode| bootnode.peer_id).collect(),
+        monitor_registry,
+    );
+
     Ok(SwarmBuilder::with_existing_identity(keypair)
         .with_tokio()
-        .with_other_transport(transport)?
-        .with_bandwidth_metrics(
-            &mut registry
-                .lock()
-                .expect("nothing panics while the registry is locked"),
-        )
+        .with_other_transport(|key| transport(key, &backoff, &filter_metrics))?
+        .with_bandwidth_metrics(&mut registry)
         .with_behaviour(|key| Behaviour {
+            identify: identify(key.public()),
             kademlia: dht::kademlia(key.public().to_peer_id(), genesis_hash, bootnodes),
         })?
+        .with_swarm_config(std::convert::identity)
+        .with_connection_timeout(DIAL_TIMEOUT)
         .build())
+}
+
+fn identify(key: PublicKey) -> identify::Behaviour {
+    let config = identify::Config::new(PROTOCOL_VERSION.to_string(), key)
+        .with_agent_version(AGENT_VERSION.to_string());
+
+    identify::Behaviour::new(config)
 }
 
 fn transport(
     key: &Keypair,
+    backoff: &Backoff,
+    metrics: &dial_filter::Metrics,
 ) -> Result<Boxed<(PeerId, StreamMuxerBox)>, Box<dyn Error + Send + Sync>> {
-    // Peers announce their loopback and private addresses too, and a dial to one of those reaches
-    // this machine or its network, so only global addresses are dialed. The filter sits right above
-    // TCP and under DNS, so it checks the address that a name resolves to.
-    let tcp = || global_only::Transport::new(tcp::tokio::Transport::new(tcp::Config::default()));
-
     // DNS sits above the handshake, as in libp2p's builder: when a resolved address takes the TCP
     // connection but fails the handshake, DNS goes on to the next one.
     let plain = dns::tokio::Transport::system(
-        tcp()
+        tcp_transport(backoff.clone(), metrics.clone())
             .upgrade(Version::V1Lazy)
             .authenticate(noise::Config::new(key)?)
             .multiplex(yamux::Config::default()),
@@ -157,10 +196,13 @@ fn transport(
     // A node listens on WebSocket instead of plain TCP unless it is a validator or sets
     // --listen-addr, and a validator may set a WebSocket address there too. WebSocket needs DNS
     // under it rather than above, as TLS takes the host name of a /dns address.
-    let websocket = websocket::Config::new(dns::tokio::Transport::system(tcp())?)
-        .upgrade(Version::V1Lazy)
-        .authenticate(noise::Config::new(key)?)
-        .multiplex(yamux::Config::default());
+    let websocket = websocket::Config::new(dns::tokio::Transport::system(tcp_transport(
+        backoff.clone(),
+        metrics.clone(),
+    ))?)
+    .upgrade(Version::V1Lazy)
+    .authenticate(noise::Config::new(key)?)
+    .multiplex(yamux::Config::default());
 
     Ok(websocket
         .map(|(peer_id, muxer), _| (peer_id, StreamMuxerBox::new(muxer)))
@@ -169,9 +211,26 @@ fn transport(
         .boxed())
 }
 
+/// Peers announce their loopback and private addresses too, and a dial to one of those reaches
+/// this machine or its network, so only global addresses are dialed. The filter sits under DNS
+/// and over the connect timeout, so it sees resolved addresses and timeouts.
+fn tcp_transport(
+    backoff: Backoff,
+    metrics: dial_filter::Metrics,
+) -> dial_filter::Transport<TransportTimeout<tcp::tokio::Transport>> {
+    dial_filter::Transport::new(
+        TransportTimeout::with_outgoing_timeout(
+            tcp::tokio::Transport::new(tcp::Config::default()),
+            TCP_CONNECT_TIMEOUT,
+        ),
+        backoff,
+        metrics,
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use std::{io::ErrorKind, net::TcpListener, sync::Mutex};
+    use std::{io::ErrorKind, net::TcpListener, sync::Mutex, time::Duration};
 
     use libp2p::{Multiaddr, futures::StreamExt, swarm::SwarmEvent};
     use prometheus_client::registry::Registry;
@@ -214,9 +273,15 @@ mod tests {
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
 
-        let mut swarm = swarm(None, [0; 32], &[], &Mutex::new(Registry::default()))
-            .await
-            .unwrap();
+        let mut swarm = swarm(
+            None,
+            [0; 32],
+            &[],
+            Duration::from_secs(600),
+            &Mutex::new(Registry::default()),
+        )
+        .await
+        .unwrap();
         for address in [
             format!("/ip4/127.0.0.1/tcp/{port}"),
             format!("/ip4/127.0.0.1/tcp/{port}/ws"),
