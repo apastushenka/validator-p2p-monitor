@@ -1,6 +1,6 @@
 //! What kind of p2p address a peer publishes, told apart without the network.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 
 use ip_network::IpNetwork;
 use libp2p::{
@@ -13,11 +13,7 @@ use libp2p::{
 /// The address must hold exactly one IP. With two, it fails even if both are global: which of them
 /// gets dialed depends on the transport, as libp2p-tcp takes the last one.
 pub fn is_global(address: &Multiaddr) -> bool {
-    let mut ips = address.iter().filter_map(|protocol| match protocol {
-        Protocol::Ip4(ip) => Some(IpAddr::V4(ip)),
-        Protocol::Ip6(ip) => Some(IpAddr::V6(ip)),
-        _ => None,
-    });
+    let mut ips = address.iter().filter_map(ip_addr);
 
     // The canonical form turns an IPv4-mapped IPv6 address into its IPv4 one, which ip_network
     // would otherwise take for a global address.
@@ -32,6 +28,24 @@ pub fn is_global(address: &Multiaddr) -> bool {
 pub fn peer_id(address: &Multiaddr) -> Option<PeerId> {
     match address.iter().last() {
         Some(Protocol::P2p(peer_id)) => Some(peer_id),
+        _ => None,
+    }
+}
+
+/// The IP and port the address starts with.
+pub fn socket_addr(address: &Multiaddr) -> Option<SocketAddr> {
+    let mut protocols = address.iter();
+    let ip = protocols.next().and_then(ip_addr)?;
+    match protocols.next() {
+        Some(Protocol::Tcp(port)) => Some(SocketAddr::new(ip, port)),
+        _ => None,
+    }
+}
+
+fn ip_addr(protocol: Protocol) -> Option<IpAddr> {
+    match protocol {
+        Protocol::Ip4(ip) => Some(IpAddr::V4(ip)),
+        Protocol::Ip6(ip) => Some(IpAddr::V6(ip)),
         _ => None,
     }
 }
