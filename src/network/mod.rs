@@ -58,10 +58,10 @@ impl Network {
         node_key: Option<&NodeKey>,
         genesis_hash: [u8; 32],
         bootnodes: &[Bootnode],
-        registry: &Mutex<Registry>,
         dial_backoff: Duration,
+        registry: &Mutex<Registry>,
     ) -> anyhow::Result<Self> {
-        let swarm = swarm(node_key, genesis_hash, bootnodes, registry, dial_backoff).await?;
+        let swarm = swarm(node_key, genesis_hash, bootnodes, dial_backoff, registry).await?;
         let local_peer_id = *swarm.local_peer_id();
         let metrics = Metrics::new(
             &mut registry
@@ -134,24 +134,28 @@ async fn swarm(
     node_key: Option<&NodeKey>,
     genesis_hash: [u8; 32],
     bootnodes: &[Bootnode],
-    registry: &Mutex<Registry>,
     dial_backoff: Duration,
+    registry: &Mutex<Registry>,
 ) -> anyhow::Result<Swarm<Behaviour>> {
     let keypair = node_key.map_or_else(Keypair::generate_ed25519, |key| key.0.clone());
+
+    let mut registry = registry
+        .lock()
+        .expect("nothing panics while the registry is locked");
+    let monitor_registry = registry.sub_registry_with_prefix("validator_p2p");
+    let filter_metrics = dial_filter::Metrics::new(monitor_registry);
+
     // Boot nodes stay dialable, so that the monitor finds its way back after an outage.
     let backoff = Backoff::new(
         dial_backoff,
         bootnodes.iter().map(|bootnode| bootnode.peer_id).collect(),
+        monitor_registry,
     );
 
     Ok(SwarmBuilder::with_existing_identity(keypair)
         .with_tokio()
-        .with_other_transport(|key| transport(key, &backoff))?
-        .with_bandwidth_metrics(
-            &mut registry
-                .lock()
-                .expect("nothing panics while the registry is locked"),
-        )
+        .with_other_transport(|key| transport(key, &backoff, &filter_metrics))?
+        .with_bandwidth_metrics(&mut registry)
         .with_behaviour(|key| Behaviour {
             kademlia: dht::kademlia(key.public().to_peer_id(), genesis_hash, bootnodes),
         })?
@@ -163,11 +167,12 @@ async fn swarm(
 fn transport(
     key: &Keypair,
     backoff: &Backoff,
+    metrics: &dial_filter::Metrics,
 ) -> Result<Boxed<(PeerId, StreamMuxerBox)>, Box<dyn Error + Send + Sync>> {
     // DNS sits above the handshake, as in libp2p's builder: when a resolved address takes the TCP
     // connection but fails the handshake, DNS goes on to the next one.
     let plain = dns::tokio::Transport::system(
-        tcp_transport(backoff.clone())
+        tcp_transport(backoff.clone(), metrics.clone())
             .upgrade(Version::V1Lazy)
             .authenticate(noise::Config::new(key)?)
             .multiplex(yamux::Config::default()),
@@ -178,6 +183,7 @@ fn transport(
     // under it rather than above, as TLS takes the host name of a /dns address.
     let websocket = websocket::Config::new(dns::tokio::Transport::system(tcp_transport(
         backoff.clone(),
+        metrics.clone(),
     ))?)
     .upgrade(Version::V1Lazy)
     .authenticate(noise::Config::new(key)?)
@@ -195,6 +201,7 @@ fn transport(
 /// and over the connect timeout, so it sees resolved addresses and timeouts.
 fn tcp_transport(
     backoff: Backoff,
+    metrics: dial_filter::Metrics,
 ) -> dial_filter::Transport<TransportTimeout<tcp::tokio::Transport>> {
     dial_filter::Transport::new(
         TransportTimeout::with_outgoing_timeout(
@@ -202,6 +209,7 @@ fn tcp_transport(
             TCP_CONNECT_TIMEOUT,
         ),
         backoff,
+        metrics,
     )
 }
 
@@ -254,8 +262,8 @@ mod tests {
             None,
             [0; 32],
             &[],
-            &Mutex::new(Registry::default()),
             Duration::from_secs(600),
+            &Mutex::new(Registry::default()),
         )
         .await
         .unwrap();

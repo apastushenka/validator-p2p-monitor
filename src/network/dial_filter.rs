@@ -12,6 +12,11 @@ use libp2p::{
     core::transport::{DialOpts, ListenerId, TransportError, TransportEvent},
     futures::{FutureExt, future::BoxFuture},
 };
+use prometheus_client::{
+    encoding::{EncodeLabelSet, EncodeLabelValue},
+    metrics::{counter::Counter, family::Family},
+    registry::Registry,
+};
 
 use super::backoff::{Backoff, ConnectError};
 use crate::address::is_global;
@@ -19,12 +24,62 @@ use crate::address::is_global;
 pub struct Transport<T> {
     inner: T,
     backoff: Backoff,
+    metrics: Metrics,
 }
 
 impl<T> Transport<T> {
-    pub fn new(inner: T, backoff: Backoff) -> Self {
-        Self { inner, backoff }
+    pub fn new(inner: T, backoff: Backoff, metrics: Metrics) -> Self {
+        Self { inner, backoff, metrics }
     }
+
+    fn filter(&self, addr: Multiaddr) -> Result<Multiaddr, TransportError<ConnectError>> {
+        let reason = if !is_global(&addr) {
+            SkipReason::NotGlobal
+        } else if self.backoff.is_backed_off(&addr) {
+            SkipReason::Backoff
+        } else {
+            return Ok(addr);
+        };
+
+        self.metrics
+            .skipped
+            .get_or_create(&SkipLabels { reason })
+            .inc();
+        Err(TransportError::MultiaddrNotSupported(addr))
+    }
+}
+
+/// Shared by the filters of all transports, so that each metric is registered once.
+#[derive(Clone)]
+pub struct Metrics {
+    skipped: Family<SkipLabels, Counter>,
+}
+
+impl Metrics {
+    pub fn new(registry: &mut Registry) -> Self {
+        let skipped = Family::default();
+        // Both reasons show from the start, at zero, rather than after their first skipped dial.
+        for reason in [SkipReason::NotGlobal, SkipReason::Backoff] {
+            skipped.get_or_create_owned(&SkipLabels { reason });
+        }
+        registry.sub_registry_with_prefix("dial_filter").register(
+            "skipped",
+            "Dials skipped before they reach the network, by reason",
+            skipped.clone(),
+        );
+        Self { skipped }
+    }
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+struct SkipLabels {
+    reason: SkipReason,
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelValue)]
+enum SkipReason {
+    NotGlobal,
+    Backoff,
 }
 
 impl<T> libp2p::Transport for Transport<T>
@@ -55,10 +110,7 @@ where
         addr: Multiaddr,
         opts: DialOpts,
     ) -> Result<Self::Dial, TransportError<Self::Error>> {
-        if !is_global(&addr) || self.backoff.is_backed_off(&addr) {
-            return Err(TransportError::MultiaddrNotSupported(addr));
-        }
-
+        let addr = self.filter(addr)?;
         let backoff = self.backoff.clone();
         let address = addr.clone();
         let dial = self.inner.dial(addr, opts)?;

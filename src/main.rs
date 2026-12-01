@@ -77,8 +77,8 @@ async fn monitor(
         cli.node_key.as_ref(),
         chain.genesis_hash(),
         &cli.bootnodes,
-        registry,
         interval,
+        registry,
     )
     .await?;
 

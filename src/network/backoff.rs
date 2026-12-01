@@ -2,13 +2,19 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    io,
+    fmt, io,
     net::SocketAddr,
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
 
 use libp2p::{Multiaddr, PeerId, core::transport::timeout::TransportTimeoutError};
+use prometheus_client::{
+    collector::Collector,
+    encoding::{DescriptorEncoder, EncodeMetric},
+    metrics::gauge::ConstGauge,
+    registry::Registry,
+};
 use tokio::time::Instant;
 
 use crate::address::{peer_id, socket_addr};
@@ -18,25 +24,32 @@ const SWEEP_INTERVAL: Duration = Duration::from_secs(60);
 pub type ConnectError = TransportTimeoutError<io::Error>;
 
 /// Keyed by IP and port: a silent port is dead for any peer id.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Backoff {
     duration: Duration,
     exempt: Arc<HashSet<PeerId>>,
     state: Arc<Mutex<State>>,
 }
 
+#[derive(Debug)]
 struct State {
     backed_off_until: HashMap<SocketAddr, Instant>,
     last_sweep: Instant,
 }
 
 impl Backoff {
-    pub fn new(duration: Duration, exempt: HashSet<PeerId>) -> Self {
-        Self {
+    pub fn new(duration: Duration, exempt: HashSet<PeerId>, registry: &mut Registry) -> Self {
+        let backoff = Self {
             duration,
             exempt: Arc::new(exempt),
             state: Arc::new(Mutex::new(State::new())),
-        }
+        };
+
+        registry
+            .sub_registry_with_prefix("dial_backoff")
+            .register_collector(Box::new(backoff.clone()));
+
+        backoff
     }
 
     pub fn is_backed_off(&self, address: &Multiaddr) -> bool {
@@ -79,6 +92,27 @@ impl Backoff {
         self.state
             .lock()
             .expect("nothing panics while the backoff is locked")
+    }
+}
+
+impl Collector for Backoff {
+    fn encode(&self, mut encoder: DescriptorEncoder) -> Result<(), fmt::Error> {
+        let now = Instant::now();
+        let addresses = self
+            .lock()
+            .backed_off_until
+            .values()
+            .filter(|until| now < **until)
+            .count();
+
+        let gauge = ConstGauge::new(addresses);
+        let metric = encoder.encode_descriptor(
+            "addresses",
+            "Addresses that failed to answer recently and are not dialed.",
+            None,
+            gauge.metric_type(),
+        )?;
+        gauge.encode(metric)
     }
 }
 
@@ -136,6 +170,7 @@ mod tests {
     use std::{collections::HashSet, io, time::Duration};
 
     use libp2p::{Multiaddr, PeerId, core::transport::timeout::TransportTimeoutError};
+    use prometheus_client::registry::Registry;
 
     use super::{Backoff, ConnectError, Reason};
 
@@ -156,7 +191,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn backs_off_for_the_duration() {
-        let backoff = Backoff::new(DURATION, HashSet::new());
+        let backoff = Backoff::new(DURATION, HashSet::new(), &mut Registry::default());
         let address = multiaddr(ADDRESS);
         backoff.on_dial_result(&address, &timed_out());
         assert!(backoff.is_backed_off(&address));
@@ -170,11 +205,21 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn an_answer_clears_the_backoff() {
-        let backoff = Backoff::new(DURATION, HashSet::new());
+        let backoff = Backoff::new(DURATION, HashSet::new(), &mut Registry::default());
         let address = multiaddr(ADDRESS);
         backoff.on_dial_result(&address, &timed_out());
         backoff.on_dial_result(&address, &Ok(()));
         assert!(!backoff.is_backed_off(&address));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn expired_addresses_are_swept() {
+        let backoff = Backoff::new(DURATION, HashSet::new(), &mut Registry::default());
+        backoff.on_dial_result(&multiaddr(ADDRESS), &timed_out());
+
+        tokio::time::advance(DURATION).await;
+        backoff.on_dial_result(&multiaddr("/ip4/5.6.7.8/tcp/30333"), &Ok(()));
+        assert!(backoff.lock().backed_off_until.is_empty());
     }
 
     #[test]
@@ -200,7 +245,7 @@ mod tests {
     #[tokio::test]
     async fn exempt_peers_are_never_backed_off() {
         let exempt = PeerId::random();
-        let backoff = Backoff::new(DURATION, HashSet::from([exempt]));
+        let backoff = Backoff::new(DURATION, HashSet::from([exempt]), &mut Registry::default());
         let address = multiaddr(&format!("{ADDRESS}/p2p/{exempt}"));
         backoff.on_dial_result(&address, &timed_out());
         assert!(!backoff.is_backed_off(&address));
@@ -214,7 +259,7 @@ mod tests {
 
     #[tokio::test]
     async fn forms_of_an_address_share_a_backoff() {
-        let backoff = Backoff::new(DURATION, HashSet::new());
+        let backoff = Backoff::new(DURATION, HashSet::new(), &mut Registry::default());
         backoff.on_dial_result(
             &multiaddr(&format!("{ADDRESS}/p2p/{}", PeerId::random())),
             &timed_out(),
