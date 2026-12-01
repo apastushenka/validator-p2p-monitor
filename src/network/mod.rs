@@ -39,11 +39,10 @@ const STOPPED: &str = "the network event loop stopped";
 /// libp2p-tcp has no connect timeout of its own.
 const TCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The dial of one address, handshake included: longer than the TCP connect timeout, so that a
-/// node that took the connection but is slow with the handshake still gets through.
-const DIAL_TIMEOUT: Duration = Duration::from_secs(20);
-
-const _: () = assert!(TCP_CONNECT_TIMEOUT.as_secs() < DIAL_TIMEOUT.as_secs());
+/// The swarm starts this timeout for all addresses of a peer at once but dials only
+/// `dial_concurrency_factor` of them at a time, 8 by default, so it lets six waves of TCP connect
+/// timeouts run out and the backoff see each dead address.
+const DIAL_TIMEOUT: Duration = Duration::from_secs(6 * TCP_CONNECT_TIMEOUT.as_secs());
 
 #[derive(Clone)]
 pub struct Network {
