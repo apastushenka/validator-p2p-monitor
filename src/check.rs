@@ -1,12 +1,14 @@
 //! One check of one validator: what the monitor finds out about it in one go. For now that is
-//! whether it published a valid record in the DHT.
+//! whether it published a valid record in the DHT, and what kind of addresses it publishes in
+//! each IP family.
 
 use std::fmt;
 
 use crate::{
+    address::Family,
     chain::Validator,
     network::{Network, RecordLookup},
-    record::{self, Record},
+    record::Records,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -22,9 +24,8 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    /// `records` holds the newest of the lookup's versions that passed verification.
-    fn new(lookup: &RecordLookup, records: &[Record]) -> Self {
-        if !records.is_empty() {
+    fn new(lookup: &RecordLookup, any_verified: bool) -> Self {
+        if any_verified {
             Self::Found
         } else if !lookup.versions.is_empty() {
             Self::Invalid
@@ -51,17 +52,15 @@ pub async fn run(network: Network, validator: Validator) -> anyhow::Result<Outco
     let lookup = network
         .find_record(validator.authority_discovery_key)
         .await?;
-    let verified = lookup
-        .versions
-        .iter()
-        .filter_map(|value| Record::decode(value, &validator.authority_discovery_key).ok());
-    let records = record::newest(verified);
-    let outcome = Outcome::new(&lookup, &records);
+    let records = Records::decode(&lookup.versions, &validator.authority_discovery_key);
+    let outcome = Outcome::new(&lookup, !records.is_empty());
 
     tracing::info!(
         %outcome,
         versions = lookup.versions.len(),
         peers_answered = lookup.peers_answered,
+        ipv4 = %records.addresses(Family::Ipv4),
+        ipv6 = %records.addresses(Family::Ipv6),
         "checked",
     );
 
@@ -70,46 +69,37 @@ pub async fn run(network: Network, validator: Validator) -> anyhow::Result<Outco
 
 #[cfg(test)]
 mod tests {
-    use libp2p::PeerId;
-
     use super::Outcome;
-    use crate::{network::RecordLookup, record::Record};
+    use crate::network::RecordLookup;
 
-    fn outcome(versions: usize, verified: usize, timed_out: bool) -> Outcome {
+    fn outcome(versions: usize, any_verified: bool, timed_out: bool) -> Outcome {
         let lookup = RecordLookup {
             versions: vec![b"record".to_vec(); versions],
             timed_out,
             peers_answered: 0,
         };
-        let records: Vec<_> = (0..verified)
-            .map(|_| Record {
-                peer_id: PeerId::random(),
-                addresses: Vec::new(),
-                creation_time: None,
-            })
-            .collect();
 
-        Outcome::new(&lookup, &records)
+        Outcome::new(&lookup, any_verified)
     }
 
     #[test]
     fn record_verified_before_timeout_is_found() {
-        assert!(matches!(outcome(1, 1, true), Outcome::Found));
+        assert!(matches!(outcome(1, true, true), Outcome::Found));
     }
 
     #[test]
     fn versions_that_all_fail_verification_are_invalid() {
-        assert!(matches!(outcome(2, 0, false), Outcome::Invalid));
-        assert!(matches!(outcome(2, 0, true), Outcome::Invalid));
+        assert!(matches!(outcome(2, false, false), Outcome::Invalid));
+        assert!(matches!(outcome(2, false, true), Outcome::Invalid));
     }
 
     #[test]
     fn lookup_out_of_time_without_record_is_timeout() {
-        assert!(matches!(outcome(0, 0, true), Outcome::Timeout));
+        assert!(matches!(outcome(0, false, true), Outcome::Timeout));
     }
 
     #[test]
     fn lookup_in_time_without_record_is_not_found() {
-        assert!(matches!(outcome(0, 0, false), Outcome::NotFound));
+        assert!(matches!(outcome(0, false, false), Outcome::NotFound));
     }
 }

@@ -1,6 +1,11 @@
-//! Decoding and verification of a validator's authority discovery record, without the network.
+//! Decoding and verification of a validator's authority discovery record, and what kind of
+//! addresses it publishes in each IP family, without the network.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{
+    collections::HashMap,
+    fmt,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use anyhow::{Context, bail, ensure};
 use itertools::Itertools;
@@ -8,62 +13,100 @@ use libp2p::{Multiaddr, PeerId, identity::PublicKey};
 use parity_scale_codec::Decode;
 use prost::Message;
 
-use crate::address;
-
-/// The record format of authority discovery, written by hand from substrate's
-/// [dht-v3.proto](https://github.com/paritytech/polkadot-sdk/blob/0f50c61a952e6ec776df557d8ffd54f341bd8b6a/substrate/client/authority-discovery/src/worker/schema/dht-v3.proto).
-/// The field tags must match it: only they reach the wire.
-mod schema {
-    /// The serialized [`AuthorityRecord`] with the authority's and the peer's signatures over it;
-    /// the peer's is missing before substrate#10317 (2021).
-    #[derive(Clone, PartialEq, prost::Message)]
-    pub struct SignedAuthorityRecord {
-        #[prost(bytes = "vec", tag = "1")]
-        pub record: Vec<u8>,
-        #[prost(bytes = "vec", tag = "2")]
-        pub auth_signature: Vec<u8>,
-        #[prost(message, optional, tag = "3")]
-        pub peer_signature: Option<PeerSignature>,
-    }
-
-    #[derive(Clone, PartialEq, prost::Message)]
-    pub struct PeerSignature {
-        #[prost(bytes = "vec", tag = "1")]
-        pub signature: Vec<u8>,
-        #[prost(bytes = "vec", tag = "2")]
-        pub public_key: Vec<u8>,
-    }
-
-    /// The signed body: the addresses, and, since RFC-0091, the time the authority built it.
-    #[derive(Clone, PartialEq, prost::Message)]
-    pub struct AuthorityRecord {
-        #[prost(bytes = "vec", repeated, tag = "1")]
-        pub addresses: Vec<Vec<u8>>,
-        #[prost(message, optional, tag = "2")]
-        pub creation_time: Option<TimestampInfo>,
-    }
-
-    #[derive(Clone, PartialEq, prost::Message)]
-    pub struct TimestampInfo {
-        /// Nanoseconds since the Unix epoch, SCALE-encoded as a `u128`.
-        #[prost(bytes = "vec", tag = "1")]
-        pub timestamp: Vec<u8>,
-    }
-}
+use crate::address::{self, Family};
 
 /// The schnorrkel signing context of every sr25519 signature in Substrate, `SIGNING_CTX` in
 /// sp-core.
 const SIGNING_CONTEXT: &[u8] = b"substrate";
 
+#[derive(Debug, PartialEq)]
+pub enum Published {
+    /// Grouped by peer: after a node key change, records without a creation time name both peers.
+    Dialable(HashMap<PeerId, Vec<Multiaddr>>),
+    OnlyPrivate,
+    Nothing,
+}
+
+impl fmt::Display for Published {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Dialable(_) => "dialable",
+            Self::OnlyPrivate => "only_private",
+            Self::Nothing => "nothing",
+        })
+    }
+}
+
+pub struct Records(Vec<Record>);
+
+impl Records {
+    /// Verifies each version and keeps the records that `newest` picks from those that pass.
+    pub fn decode(versions: &[Vec<u8>], authority_discovery_key: &[u8; 32]) -> Self {
+        let verified = versions
+            .iter()
+            .filter_map(|value| Record::decode(value, authority_discovery_key).ok());
+        Self(newest(verified))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// A name counts as dialable, as the dial filter checks its IPs once resolved.
+    pub fn addresses(&self, family: Family) -> Published {
+        let mut dialable: HashMap<PeerId, Vec<Multiaddr>> = HashMap::new();
+        let mut private = false;
+
+        for record in &self.0 {
+            for address in &record.addresses {
+                if !address::is_over_tcp(address) {
+                    continue;
+                }
+                let Some(address) = address::for_family(address, family) else {
+                    continue;
+                };
+
+                if address::is_dns(&address) || address::is_global(&address) {
+                    let addresses = dialable.entry(record.peer_id).or_default();
+                    if !addresses.contains(&address) {
+                        addresses.push(address);
+                    }
+                } else {
+                    private = true;
+                }
+            }
+        }
+
+        if !dialable.is_empty() {
+            Published::Dialable(dialable)
+        } else if private {
+            Published::OnlyPrivate
+        } else {
+            Published::Nothing
+        }
+    }
+}
+
+/// The records with the latest creation time, each once. The node counts a record without a time
+/// as the oldest, so several different records stay when none has a time. The same record comes
+/// back in several versions, as each republishing signs it anew and sr25519 signatures differ
+/// every time.
+fn newest(records: impl IntoIterator<Item = Record>) -> Vec<Record> {
+    records
+        .into_iter()
+        .unique()
+        .max_set_by_key(|record| record.creation_time)
+}
+
 /// A record that passed both signature checks.
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub struct Record {
+struct Record {
     /// The peer the addresses name, whose key signed the record.
-    pub peer_id: PeerId,
+    peer_id: PeerId,
     /// The published addresses, without those that name no peer.
-    pub addresses: Vec<Multiaddr>,
+    addresses: Vec<Multiaddr>,
     /// Absent from records older than RFC-0091.
-    pub creation_time: Option<SystemTime>,
+    creation_time: Option<SystemTime>,
 }
 
 impl Record {
@@ -71,7 +114,7 @@ impl Record {
     ///
     /// Checks both signatures, as the node does, so a peer that answers the lookup cannot forge
     /// the record.
-    pub fn decode(value: &[u8], authority_discovery_key: &[u8; 32]) -> anyhow::Result<Self> {
+    fn decode(value: &[u8], authority_discovery_key: &[u8; 32]) -> anyhow::Result<Self> {
         let signed = schema::SignedAuthorityRecord::decode(value)
             .context("decode the signed authority record")?;
         signed.verify_authority_signature(authority_discovery_key)?;
@@ -167,15 +210,45 @@ fn single_peer_id(addresses: &[Multiaddr]) -> anyhow::Result<PeerId> {
     }
 }
 
-/// The records with the latest creation time, each once. The node counts a record without a time
-/// as the oldest, so several different records stay when none has a time. The same record comes
-/// back in several versions, as each republishing signs it anew and sr25519 signatures differ
-/// every time.
-pub fn newest(records: impl IntoIterator<Item = Record>) -> Vec<Record> {
-    records
-        .into_iter()
-        .unique()
-        .max_set_by_key(|record| record.creation_time)
+/// The record format of authority discovery, written by hand from substrate's
+/// [dht-v3.proto](https://github.com/paritytech/polkadot-sdk/blob/0f50c61a952e6ec776df557d8ffd54f341bd8b6a/substrate/client/authority-discovery/src/worker/schema/dht-v3.proto).
+/// The field tags must match it: only they reach the wire.
+mod schema {
+    /// The serialized [`AuthorityRecord`] with the authority's and the peer's signatures over it;
+    /// the peer's is missing before substrate#10317 (2021).
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct SignedAuthorityRecord {
+        #[prost(bytes = "vec", tag = "1")]
+        pub record: Vec<u8>,
+        #[prost(bytes = "vec", tag = "2")]
+        pub auth_signature: Vec<u8>,
+        #[prost(message, optional, tag = "3")]
+        pub peer_signature: Option<PeerSignature>,
+    }
+
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct PeerSignature {
+        #[prost(bytes = "vec", tag = "1")]
+        pub signature: Vec<u8>,
+        #[prost(bytes = "vec", tag = "2")]
+        pub public_key: Vec<u8>,
+    }
+
+    /// The signed body: the addresses, and, since RFC-0091, the time the authority built it.
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct AuthorityRecord {
+        #[prost(bytes = "vec", repeated, tag = "1")]
+        pub addresses: Vec<Vec<u8>>,
+        #[prost(message, optional, tag = "2")]
+        pub creation_time: Option<TimestampInfo>,
+    }
+
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct TimestampInfo {
+        /// Nanoseconds since the Unix epoch, SCALE-encoded as a `u128`.
+        #[prost(bytes = "vec", tag = "1")]
+        pub timestamp: Vec<u8>,
+    }
 }
 
 #[cfg(test)]
@@ -186,7 +259,8 @@ mod tests {
     use parity_scale_codec::Encode;
     use prost::Message as _;
 
-    use super::{Record, SIGNING_CONTEXT, newest, schema};
+    use super::{Published, Record, Records, SIGNING_CONTEXT, newest, schema};
+    use crate::address::Family;
 
     fn keys() -> (schnorrkel::Keypair, [u8; 32], Keypair) {
         let authority = schnorrkel::Keypair::generate();
@@ -416,5 +490,133 @@ mod tests {
         let all = peers(&records);
 
         assert_eq!(peers(&newest(records)), all);
+    }
+
+    fn records(records: &[(PeerId, &[&str])]) -> Records {
+        Records(
+            records
+                .iter()
+                .map(|(peer_id, addresses)| Record {
+                    peer_id: *peer_id,
+                    addresses: multiaddrs(addresses),
+                    creation_time: None,
+                })
+                .collect(),
+        )
+    }
+
+    fn dialable(peers: &[(PeerId, &[&str])]) -> Published {
+        Published::Dialable(
+            peers
+                .iter()
+                .map(|(peer_id, addresses)| (*peer_id, multiaddrs(addresses)))
+                .collect(),
+        )
+    }
+
+    fn multiaddrs(addresses: &[&str]) -> Vec<Multiaddr> {
+        addresses
+            .iter()
+            .map(|address| address.parse().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn addresses_split_by_family() {
+        let peer = PeerId::random();
+        let records = records(&[(
+            peer,
+            &[
+                "/ip4/8.8.8.8/tcp/30333",
+                "/ip6/2001:4860:4860::8888/tcp/30333",
+            ],
+        )]);
+
+        assert_eq!(
+            records.addresses(Family::Ipv4),
+            dialable(&[(peer, &["/ip4/8.8.8.8/tcp/30333"])])
+        );
+        assert_eq!(
+            records.addresses(Family::Ipv6),
+            dialable(&[(peer, &["/ip6/2001:4860:4860::8888/tcp/30333"])])
+        );
+    }
+
+    #[test]
+    fn family_of_private_addresses_is_only_private() {
+        let peer = PeerId::random();
+        let records = records(&[(
+            peer,
+            &[
+                "/ip4/10.0.0.1/tcp/30333",
+                "/ip4/8.8.8.8/tcp/30333",
+                "/ip6/fd00::1/tcp/30333",
+            ],
+        )]);
+
+        assert_eq!(
+            records.addresses(Family::Ipv4),
+            dialable(&[(peer, &["/ip4/8.8.8.8/tcp/30333"])])
+        );
+        assert_eq!(records.addresses(Family::Ipv6), Published::OnlyPrivate);
+    }
+
+    #[test]
+    fn name_counts_as_dialable() {
+        let peer = PeerId::random();
+        let records = records(&[(peer, &["/dns/example.com/tcp/30333"])]);
+
+        assert_eq!(
+            records.addresses(Family::Ipv4),
+            dialable(&[(peer, &["/dns4/example.com/tcp/30333"])])
+        );
+        assert_eq!(
+            records.addresses(Family::Ipv6),
+            dialable(&[(peer, &["/dns6/example.com/tcp/30333"])])
+        );
+    }
+
+    #[test]
+    fn family_without_dialable_addresses_publishes_nothing() {
+        let records = records(&[(
+            PeerId::random(),
+            &[
+                "/ip4/8.8.8.8/tcp/30333",
+                "/ip6/2001:4860:4860::8888/udp/30333/quic-v1",
+            ],
+        )]);
+
+        assert_eq!(records.addresses(Family::Ipv6), Published::Nothing);
+    }
+
+    #[test]
+    fn records_of_one_peer_merge_without_repeats() {
+        let peer = PeerId::random();
+        let records = records(&[
+            (peer, &["/ip4/8.8.8.8/tcp/30333"]),
+            (peer, &["/ip4/8.8.8.8/tcp/30333", "/ip4/8.8.4.4/tcp/30333"]),
+        ]);
+
+        assert_eq!(
+            records.addresses(Family::Ipv4),
+            dialable(&[(peer, &["/ip4/8.8.8.8/tcp/30333", "/ip4/8.8.4.4/tcp/30333"])])
+        );
+    }
+
+    #[test]
+    fn records_of_different_peers_stay_apart() {
+        let (old, new) = (PeerId::random(), PeerId::random());
+        let records = records(&[
+            (old, &["/ip4/8.8.8.8/tcp/30333"]),
+            (new, &["/ip4/8.8.4.4/tcp/30333"]),
+        ]);
+
+        assert_eq!(
+            records.addresses(Family::Ipv4),
+            dialable(&[
+                (old, &["/ip4/8.8.8.8/tcp/30333"]),
+                (new, &["/ip4/8.8.4.4/tcp/30333"]),
+            ])
+        );
     }
 }

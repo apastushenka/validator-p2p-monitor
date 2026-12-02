@@ -8,6 +8,46 @@ use libp2p::{
     multiaddr::{Multiaddr, Protocol},
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Family {
+    Ipv4,
+    Ipv6,
+}
+
+/// A bare `/dns` belongs to both families and is looked up within the given one.
+pub fn for_family(address: &Multiaddr, family: Family) -> Option<Multiaddr> {
+    use Protocol::*;
+
+    let first = address.iter().next()?;
+    match (family, first) {
+        (Family::Ipv4, Ip4(_) | Dns4(_)) => Some(address.clone()),
+        (Family::Ipv4, Dns(name)) => address.replace(0, |_| Some(Dns4(name))),
+        (Family::Ipv6, Ip6(_) | Dns6(_)) => Some(address.clone()),
+        (Family::Ipv6, Dns(name)) => address.replace(0, |_| Some(Dns6(name))),
+        _ => None,
+    }
+}
+
+/// The monitor's transports dial TCP, bare or under WebSocket, and nothing else.
+pub fn is_over_tcp(address: &Multiaddr) -> bool {
+    if !matches!(address.iter().nth(1), Some(Protocol::Tcp(_))) {
+        return false;
+    }
+    address.iter().skip(2).all(|protocol| {
+        matches!(
+            protocol,
+            Protocol::Ws(_) | Protocol::Wss(_) | Protocol::Tls | Protocol::P2p(_)
+        )
+    })
+}
+
+pub fn is_dns(address: &Multiaddr) -> bool {
+    matches!(
+        address.iter().next(),
+        Some(Protocol::Dns4(_) | Protocol::Dns6(_))
+    )
+}
+
 /// Whether a dial to the address reaches a global IP and nothing else.
 ///
 /// The address must hold exactly one IP. With two, it fails even if both are global: which of them
@@ -52,12 +92,62 @@ fn ip_addr(protocol: Protocol) -> Option<IpAddr> {
 
 #[cfg(test)]
 mod tests {
-    use libp2p::PeerId;
+    use libp2p::{Multiaddr, PeerId};
 
-    use super::{is_global, peer_id};
+    use super::{Family, for_family, is_global, is_over_tcp, peer_id};
 
     fn check(address: &str) -> bool {
         is_global(&address.parse().unwrap())
+    }
+
+    fn multiaddr(address: &str) -> Multiaddr {
+        address.parse().unwrap()
+    }
+
+    fn in_family(address: &str, family: Family) -> Option<Multiaddr> {
+        for_family(&multiaddr(address), family)
+    }
+
+    #[test]
+    fn addresses_belong_to_their_family() {
+        let ip4 = "/ip4/8.8.8.8/tcp/30333";
+        let ip6 = "/ip6/2001:4860:4860::8888/tcp/30333";
+
+        assert_eq!(in_family(ip4, Family::Ipv4), Some(multiaddr(ip4)));
+        assert_eq!(in_family(ip4, Family::Ipv6), None);
+        assert_eq!(in_family(ip6, Family::Ipv6), Some(multiaddr(ip6)));
+        assert_eq!(in_family(ip6, Family::Ipv4), None);
+        assert_eq!(in_family("/dns4/example.com/tcp/30333", Family::Ipv6), None);
+        assert_eq!(in_family("/dns6/example.com/tcp/30333", Family::Ipv4), None);
+    }
+
+    #[test]
+    fn bare_dns_name_is_looked_up_in_each_family() {
+        let name = "/dns/example.com/tcp/30333";
+
+        assert_eq!(
+            in_family(name, Family::Ipv4),
+            Some(multiaddr("/dns4/example.com/tcp/30333"))
+        );
+        assert_eq!(
+            in_family(name, Family::Ipv6),
+            Some(multiaddr("/dns6/example.com/tcp/30333"))
+        );
+    }
+
+    #[test]
+    fn only_tcp_and_websocket_are_dialed() {
+        let relayed = format!(
+            "/ip4/8.8.8.8/tcp/30333/p2p/{}/p2p-circuit/p2p/{}",
+            PeerId::random(),
+            PeerId::random()
+        );
+
+        assert!(is_over_tcp(&multiaddr("/ip4/8.8.8.8/tcp/30333")));
+        assert!(is_over_tcp(&multiaddr("/ip4/8.8.8.8/tcp/30333/ws")));
+        assert!(is_over_tcp(&multiaddr("/ip4/8.8.8.8/tcp/443/wss")));
+        assert!(!is_over_tcp(&multiaddr("/ip4/8.8.8.8/udp/30333/quic-v1")));
+        assert!(!is_over_tcp(&multiaddr(&relayed)));
     }
 
     #[test]
