@@ -4,14 +4,17 @@
 use std::collections::HashMap;
 
 use libp2p::{
-    Swarm,
+    Multiaddr, PeerId, Swarm,
     futures::StreamExt,
     identify,
     kad::{self, Event::OutboundQueryProgressed, QueryId},
     metrics::{Metrics, Recorder},
-    swarm::SwarmEvent,
+    swarm::{
+        ConnectionId, DialError, SwarmEvent,
+        dial_opts::{DialOpts, PeerCondition},
+    },
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use super::{Behaviour, BehaviourEvent, Command, Progress};
 
@@ -19,6 +22,7 @@ pub struct EventLoop {
     swarm: Swarm<Behaviour>,
     commands_rx: mpsc::Receiver<Command>,
     pending_queries: HashMap<QueryId, mpsc::UnboundedSender<Progress>>,
+    pending_probes: HashMap<ConnectionId, oneshot::Sender<Result<(), DialError>>>,
     metrics: Metrics,
 }
 
@@ -32,6 +36,7 @@ impl EventLoop {
             swarm,
             commands_rx,
             pending_queries: HashMap::new(),
+            pending_probes: HashMap::new(),
             metrics,
         }
     }
@@ -50,14 +55,44 @@ impl EventLoop {
     }
 
     fn handle_command(&mut self, command: Command) {
-        let kademlia = &mut self.swarm.behaviour_mut().kademlia;
-        let (query, progress_tx) = match command {
+        match command {
             Command::GetClosestPeers { key, progress_tx } => {
-                (kademlia.get_closest_peers(key), progress_tx)
+                let query = self.swarm.behaviour_mut().kademlia.get_closest_peers(key);
+                self.pending_queries.insert(query, progress_tx);
             }
-            Command::GetRecord { key, progress_tx } => (kademlia.get_record(key), progress_tx),
-        };
-        self.pending_queries.insert(query, progress_tx);
+            Command::GetRecord { key, progress_tx } => {
+                let query = self.swarm.behaviour_mut().kademlia.get_record(key);
+                self.pending_queries.insert(query, progress_tx);
+            }
+            Command::Probe { peer_id, addresses, dial_tx } => {
+                self.start_probe(peer_id, addresses, dial_tx);
+            }
+        }
+    }
+
+    fn start_probe(
+        &mut self,
+        peer_id: PeerId,
+        addresses: Vec<Multiaddr>,
+        dial_tx: oneshot::Sender<Result<(), DialError>>,
+    ) {
+        // Kademlia may already be connected to the peer, and the probe of the other family may be
+        // dialing it.
+        let opts = DialOpts::peer_id(peer_id)
+            .condition(PeerCondition::Always)
+            .addresses(addresses)
+            .build();
+        let connection_id = opts.connection_id();
+
+        match self.swarm.dial(opts) {
+            Ok(()) => {
+                self.pending_probes.insert(connection_id, dial_tx);
+            }
+            // No swarm event follows a dial that fails at once.
+            Err(error) => {
+                let _ = dial_tx.send(Err(error));
+            }
+        }
     }
 
     fn handle_swarm_event(&mut self, event: SwarmEvent<BehaviourEvent>) {
@@ -65,6 +100,12 @@ impl EventLoop {
         match event.try_into_behaviour_event() {
             Ok(BehaviourEvent::Identify(event)) => self.handle_identify_event(event),
             Ok(BehaviourEvent::Kademlia(event)) => self.handle_kademlia_event(event),
+            Err(SwarmEvent::ConnectionEstablished { connection_id, .. }) => {
+                self.finish_probe(connection_id, Ok(()));
+            }
+            Err(SwarmEvent::OutgoingConnectionError { connection_id, error, .. }) => {
+                self.finish_probe(connection_id, Err(error));
+            }
             Err(_) => {}
         }
     }
@@ -93,5 +134,16 @@ impl EventLoop {
                 query.finish();
             }
         }
+    }
+
+    fn finish_probe(&mut self, connection_id: ConnectionId, dialed: Result<(), DialError>) {
+        let Some(dial_tx) = self.pending_probes.remove(&connection_id) else {
+            return;
+        };
+
+        if dialed.is_ok() {
+            self.swarm.close_connection(connection_id);
+        }
+        let _ = dial_tx.send(dialed);
     }
 }

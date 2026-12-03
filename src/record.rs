@@ -3,7 +3,6 @@
 
 use std::{
     collections::HashMap,
-    fmt,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -25,16 +24,6 @@ pub enum Published {
     Dialable(HashMap<PeerId, Vec<Multiaddr>>),
     OnlyPrivate,
     Nothing,
-}
-
-impl fmt::Display for Published {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Dialable(_) => "dialable",
-            Self::OnlyPrivate => "only_private",
-            Self::Nothing => "nothing",
-        })
-    }
 }
 
 pub struct Records(Vec<Record>);
