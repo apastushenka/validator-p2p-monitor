@@ -86,16 +86,16 @@ impl Network {
         // Not a full bootstrap: only its first stage, the lookup of our own peer id, as Kademlia
         // runs the whole of it in the background by itself. Any answer shows that a boot node
         // speaks this chain's protocol.
-        let (progress, mut events) = mpsc::unbounded_channel();
+        let (progress_tx, mut progress_rx) = mpsc::unbounded_channel();
 
         let cmd = Command::GetClosestPeers {
             key: self.local_peer_id,
-            progress,
+            progress_tx,
         };
         self.send(cmd).await?;
 
         // The lookup reports only once, when it ends, so its first event is the result.
-        let Progress { stats, .. } = events.recv().await.context(STOPPED)?;
+        let Progress { stats, .. } = progress_rx.recv().await.context(STOPPED)?;
         if stats.num_successes() == 0 {
             bail!(
                 "no boot node answered on this chain's Kademlia protocol: they are unreachable or \
@@ -117,16 +117,16 @@ impl Network {
         &self,
         authority_discovery_key: [u8; 32],
     ) -> anyhow::Result<RecordLookup> {
-        let (progress, mut events) = mpsc::unbounded_channel();
+        let (progress_tx, mut progress_rx) = mpsc::unbounded_channel();
 
         let cmd = Command::GetRecord {
             key: record_key(&authority_discovery_key),
-            progress,
+            progress_tx,
         };
         self.send(cmd).await?;
 
         let mut lookup = RecordLookup::default();
-        while let Some(progress) = events.recv().await {
+        while let Some(progress) = progress_rx.recv().await {
             if lookup.update(progress) {
                 return Ok(lookup);
             }

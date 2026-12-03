@@ -17,7 +17,7 @@ use crate::cli::Cli;
 
 pub async fn serve(
     cli: &Cli,
-    ready: watch::Receiver<bool>,
+    readiness_rx: watch::Receiver<bool>,
     registry: Arc<Mutex<Registry>>,
     token: CancellationToken,
 ) -> anyhow::Result<()> {
@@ -26,7 +26,7 @@ pub async fn serve(
 
     // Joined rather than raced, so that a stop waits for both servers to close their connections.
     tokio::try_join!(
-        api::serve(api_address, ready, token.clone().cancelled_owned()),
+        api::serve(api_address, readiness_rx, token.clone().cancelled_owned()),
         metrics::serve(metrics_address, registry, token.cancelled_owned()),
     )?;
 
