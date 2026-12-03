@@ -9,12 +9,13 @@ mod backoff;
 mod dht;
 mod dial_filter;
 mod event_loop;
+mod probe;
 
 use std::{error::Error, str::FromStr, sync::Mutex, time::Duration};
 
 use anyhow::Context;
 use libp2p::{
-    PeerId, Swarm, SwarmBuilder, Transport,
+    Multiaddr, PeerId, Swarm, SwarmBuilder, Transport,
     core::{
         muxing::StreamMuxerBox,
         transport::{Boxed, timeout::TransportTimeout},
@@ -25,11 +26,11 @@ use libp2p::{
     kad::{self, QueryResult, QueryStats, RecordKey, store::MemoryStore},
     metrics::Metrics,
     noise,
-    swarm::NetworkBehaviour,
+    swarm::{DialError, NetworkBehaviour},
     tcp, websocket, yamux,
 };
 use prometheus_client::registry::Registry;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 pub use self::dht::{Bootnode, RecordLookup};
 use self::{backoff::Backoff, event_loop::EventLoop};
@@ -127,6 +128,11 @@ enum Command {
     GetRecord {
         key: RecordKey,
         progress_tx: mpsc::UnboundedSender<Progress>,
+    },
+    Probe {
+        peer_id: PeerId,
+        addresses: Vec<Multiaddr>,
+        dial_tx: oneshot::Sender<Result<(), DialError>>,
     },
 }
 
