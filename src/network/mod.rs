@@ -53,7 +53,7 @@ const DIAL_TIMEOUT: Duration = Duration::from_secs(6 * TCP_CONNECT_TIMEOUT.as_se
 
 #[derive(Clone)]
 pub struct Network {
-    commands: mpsc::Sender<Command>,
+    commands_tx: mpsc::Sender<Command>,
     local_peer_id: PeerId,
 }
 
@@ -75,21 +75,21 @@ impl Network {
                 .expect("nothing panics while the registry is locked"),
         );
 
-        let (commands, receiver) = mpsc::channel(1);
-        tokio::spawn(EventLoop::new(swarm, receiver, metrics).run());
+        let (commands_tx, commands_rx) = mpsc::channel(1);
+        tokio::spawn(EventLoop::new(swarm, commands_rx, metrics).run());
 
-        Ok(Self { commands, local_peer_id })
+        Ok(Self { commands_tx, local_peer_id })
     }
 
     /// Ends once the event loop has stopped, whether it returned or panicked: either way it drops
     /// the receiving end of the commands.
     pub fn stopped(&self) -> impl Future<Output = ()> + 'static {
-        let commands = self.commands.clone();
-        async move { commands.closed().await }
+        let commands_tx = self.commands_tx.clone();
+        async move { commands_tx.closed().await }
     }
 
     async fn send(&self, command: Command) -> anyhow::Result<()> {
-        self.commands.send(command).await.ok().context(STOPPED)
+        self.commands_tx.send(command).await.ok().context(STOPPED)
     }
 }
 
@@ -122,11 +122,11 @@ struct Behaviour {
 enum Command {
     GetClosestPeers {
         key: PeerId,
-        progress: mpsc::UnboundedSender<Progress>,
+        progress_tx: mpsc::UnboundedSender<Progress>,
     },
     GetRecord {
         key: RecordKey,
-        progress: mpsc::UnboundedSender<Progress>,
+        progress_tx: mpsc::UnboundedSender<Progress>,
     },
 }
 

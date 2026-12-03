@@ -17,7 +17,7 @@ use super::{Behaviour, BehaviourEvent, Command, Progress};
 
 pub struct EventLoop {
     swarm: Swarm<Behaviour>,
-    commands: mpsc::Receiver<Command>,
+    commands_rx: mpsc::Receiver<Command>,
     pending_queries: HashMap<QueryId, mpsc::UnboundedSender<Progress>>,
     metrics: Metrics,
 }
@@ -25,12 +25,12 @@ pub struct EventLoop {
 impl EventLoop {
     pub fn new(
         swarm: Swarm<Behaviour>,
-        commands: mpsc::Receiver<Command>,
+        commands_rx: mpsc::Receiver<Command>,
         metrics: Metrics,
     ) -> Self {
         Self {
             swarm,
-            commands,
+            commands_rx,
             pending_queries: HashMap::new(),
             metrics,
         }
@@ -40,7 +40,7 @@ impl EventLoop {
     pub async fn run(mut self) {
         loop {
             tokio::select! {
-                command = self.commands.recv() => match command {
+                command = self.commands_rx.recv() => match command {
                     Some(command) => self.handle_command(command),
                     None => return,
                 },
@@ -51,13 +51,13 @@ impl EventLoop {
 
     fn handle_command(&mut self, command: Command) {
         let kademlia = &mut self.swarm.behaviour_mut().kademlia;
-        let (query, progress) = match command {
-            Command::GetClosestPeers { key, progress } => {
-                (kademlia.get_closest_peers(key), progress)
+        let (query, progress_tx) = match command {
+            Command::GetClosestPeers { key, progress_tx } => {
+                (kademlia.get_closest_peers(key), progress_tx)
             }
-            Command::GetRecord { key, progress } => (kademlia.get_record(key), progress),
+            Command::GetRecord { key, progress_tx } => (kademlia.get_record(key), progress_tx),
         };
-        self.pending_queries.insert(query, progress);
+        self.pending_queries.insert(query, progress_tx);
     }
 
     fn handle_swarm_event(&mut self, event: SwarmEvent<BehaviourEvent>) {
@@ -79,11 +79,11 @@ impl EventLoop {
         let OutboundQueryProgressed { id, result, stats, step } = event else {
             return;
         };
-        let Some(progress) = self.pending_queries.get(&id) else {
+        let Some(progress_tx) = self.pending_queries.get(&id) else {
             return;
         };
 
-        let sent = progress.send(Progress { result, stats, last: step.last });
+        let sent = progress_tx.send(Progress { result, stats, last: step.last });
         if step.last {
             self.pending_queries.remove(&id);
         } else if sent.is_err() {

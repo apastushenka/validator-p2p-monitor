@@ -48,12 +48,12 @@ async fn run() -> anyhow::Result<()> {
     let cli = cli::parse();
     let shutdown = shutdown_signal()?;
     let token = CancellationToken::new();
-    let (readiness, ready) = watch::channel(false);
+    let (readiness_tx, readiness_rx) = watch::channel(false);
     let registry = Arc::new(Mutex::new(Registry::default()));
 
     tokio::select! {
-        result = server::serve(&cli, ready, registry.clone(), token.clone()) => result,
-        result = monitor(&cli, readiness, &registry) => result,
+        result = server::serve(&cli, readiness_rx, registry.clone(), token.clone()) => result,
+        result = monitor(&cli, readiness_tx, &registry) => result,
         _ = async {
             shutdown.await;
             token.cancel();
@@ -67,7 +67,7 @@ async fn run() -> anyhow::Result<()> {
 
 async fn monitor(
     cli: &Cli,
-    readiness: watch::Sender<bool>,
+    readiness_tx: watch::Sender<bool>,
     registry: &Mutex<Registry>,
 ) -> anyhow::Result<()> {
     let interval = Duration::from_secs(cli.check_interval_seconds);
@@ -87,7 +87,7 @@ async fn monitor(
     let work = async {
         network.join().await?;
         let validator_set = chain.current_validator_set().await?;
-        readiness.send_replace(true);
+        readiness_tx.send_replace(true);
         service::run(chain, network, validator_set, interval).await
     };
 
