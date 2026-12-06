@@ -117,10 +117,13 @@ impl Collector for Backoff {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, derive_more::Display)]
 pub enum BackoffReason {
+    #[display("timeout")]
     Timeout,
+    #[display("connection refused")]
     ConnectionRefused,
+    #[display("host unreachable")]
     HostUnreachable,
 }
 

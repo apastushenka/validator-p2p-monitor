@@ -10,7 +10,7 @@ use std::{
 use libp2p::{
     Multiaddr,
     core::transport::{DialOpts, ListenerId, TransportError, TransportEvent},
-    futures::{FutureExt, future::BoxFuture},
+    futures::{FutureExt, TryFutureExt, future::BoxFuture},
 };
 use prometheus_client::{
     encoding::{EncodeLabelSet, EncodeLabelValue},
@@ -18,7 +18,7 @@ use prometheus_client::{
     registry::Registry,
 };
 
-use super::backoff::{Backoff, ConnectError};
+use super::backoff::{Backoff, BackoffReason, ConnectError};
 use crate::address::is_global;
 
 pub struct Transport<T> {
@@ -32,20 +32,28 @@ impl<T> Transport<T> {
         Self { inner, backoff, metrics }
     }
 
-    fn filter(&self, addr: Multiaddr) -> Result<Multiaddr, TransportError<ConnectError>> {
-        let reason = if !is_global(&addr) {
-            SkipReason::NotGlobal
-        } else if self.backoff.backed_off(&addr).is_some() {
-            SkipReason::Backoff
+    /// A non-global address is refused as libp2p's global-only filter refuses it, and a recently
+    /// failed one with its reason, so that the dial error says why it was skipped.
+    fn filter(&self, addr: Multiaddr) -> Result<Multiaddr, TransportError<Error>> {
+        let (skip, error) = if !is_global(&addr) {
+            (
+                SkipReason::NotGlobal,
+                TransportError::MultiaddrNotSupported(addr),
+            )
+        } else if let Some(reason) = self.backoff.backed_off(&addr) {
+            (
+                SkipReason::Backoff,
+                TransportError::Other(Error::BackedOff(reason)),
+            )
         } else {
             return Ok(addr);
         };
 
         self.metrics
             .skipped
-            .get_or_create(&SkipLabels { reason })
+            .get_or_create(&SkipLabels { reason: skip })
             .inc();
-        Err(TransportError::MultiaddrNotSupported(addr))
+        Err(error)
     }
 }
 
@@ -86,19 +94,22 @@ impl<T> libp2p::Transport for Transport<T>
 where
     T: libp2p::Transport<Error = ConnectError> + Unpin,
     T::Output: Send + 'static,
+    T::ListenerUpgrade: Send + 'static,
     T::Dial: Send + 'static,
 {
     type Output = T::Output;
-    type Error = T::Error;
-    type ListenerUpgrade = T::ListenerUpgrade;
-    type Dial = BoxFuture<'static, Result<T::Output, T::Error>>;
+    type Error = Error;
+    type ListenerUpgrade = BoxFuture<'static, Result<T::Output, Error>>;
+    type Dial = BoxFuture<'static, Result<T::Output, Error>>;
 
     fn listen_on(
         &mut self,
         id: ListenerId,
         addr: Multiaddr,
     ) -> Result<(), TransportError<Self::Error>> {
-        self.inner.listen_on(id, addr)
+        self.inner
+            .listen_on(id, addr)
+            .map_err(|error| error.map(Error::Connect))
     }
 
     fn remove_listener(&mut self, id: ListenerId) -> bool {
@@ -113,10 +124,14 @@ where
         let addr = self.filter(addr)?;
         let backoff = self.backoff.clone();
         let address = addr.clone();
-        let dial = self.inner.dial(addr, opts)?;
+        let dial = self
+            .inner
+            .dial(addr, opts)
+            .map_err(|error| error.map(Error::Connect))?;
 
         Ok(dial
             .inspect(move |result| backoff.on_dial_result(&address, result))
+            .map_err(Error::Connect)
             .boxed())
     }
 
@@ -124,6 +139,63 @@ where
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
     ) -> Poll<TransportEvent<Self::ListenerUpgrade, Self::Error>> {
-        Pin::new(&mut self.get_mut().inner).poll(cx)
+        Pin::new(&mut self.get_mut().inner).poll(cx).map(|event| {
+            event
+                .map_upgrade(|upgrade| upgrade.map_err(Error::Connect).boxed())
+                .map_err(Error::Connect)
+        })
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(transparent)]
+    Connect(ConnectError),
+    #[error("not dialed, as the address failed recently: {0}")]
+    BackedOff(BackoffReason),
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::HashSet, time::Duration};
+
+    use libp2p::{
+        Multiaddr, Transport as _,
+        core::{
+            Endpoint,
+            transport::{
+                DialOpts, PortUse, TransportError,
+                dummy::DummyTransport,
+                timeout::{TransportTimeout, TransportTimeoutError},
+            },
+        },
+    };
+    use prometheus_client::registry::Registry;
+
+    use super::{Backoff, BackoffReason, Error, Metrics, Transport};
+
+    #[tokio::test]
+    async fn recently_failed_address_is_refused_with_its_reason() {
+        let mut registry = Registry::default();
+        let backoff = Backoff::new(Duration::from_secs(600), HashSet::new(), &mut registry);
+        let address: Multiaddr = "/ip4/8.8.8.8/tcp/30333".parse().unwrap();
+        backoff.on_dial_result::<()>(&address, &Err(TransportTimeoutError::Timeout));
+
+        let inner = TransportTimeout::with_outgoing_timeout(
+            DummyTransport::<()>::new(),
+            Duration::from_secs(10),
+        );
+        let mut transport = Transport::new(inner, backoff, Metrics::new(&mut registry));
+        let opts = DialOpts {
+            role: Endpoint::Dialer,
+            port_use: PortUse::New,
+        };
+
+        assert!(matches!(
+            transport.dial(address, opts),
+            Err(TransportError::Other(Error::BackedOff(
+                BackoffReason::Timeout
+            )))
+        ));
     }
 }
