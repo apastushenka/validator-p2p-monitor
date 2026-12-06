@@ -35,7 +35,7 @@ impl<T> Transport<T> {
     fn filter(&self, addr: Multiaddr) -> Result<Multiaddr, TransportError<ConnectError>> {
         let reason = if !is_global(&addr) {
             SkipReason::NotGlobal
-        } else if self.backoff.is_backed_off(&addr) {
+        } else if self.backoff.backed_off(&addr).is_some() {
             SkipReason::Backoff
         } else {
             return Ok(addr);
