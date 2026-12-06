@@ -33,7 +33,7 @@ pub struct Backoff {
 
 #[derive(Debug)]
 struct State {
-    backed_off_until: HashMap<SocketAddr, Instant>,
+    failures: HashMap<SocketAddr, Instant>,
     last_sweep: Instant,
 }
 
@@ -58,9 +58,9 @@ impl Backoff {
         };
 
         self.lock()
-            .backed_off_until
+            .failures
             .get(&socket)
-            .is_some_and(|until| Instant::now() < *until)
+            .is_some_and(|failed_at| is_recent(*failed_at, self.duration, Instant::now()))
     }
 
     pub fn on_dial_result<T>(&self, address: &Multiaddr, result: &Result<T, ConnectError>) {
@@ -74,11 +74,11 @@ impl Backoff {
             Ok(_) => state.clear(socket),
             Err(error) => {
                 if let Some(reason) = BackoffReason::from_error(error) {
-                    state.add(socket, reason, now + self.duration);
+                    state.add(socket, reason, now);
                 }
             }
         }
-        state.sweep(now);
+        state.sweep(now, self.duration);
     }
 
     fn tracked(&self, address: &Multiaddr) -> Option<SocketAddr> {
@@ -100,9 +100,9 @@ impl Collector for Backoff {
         let now = Instant::now();
         let addresses = self
             .lock()
-            .backed_off_until
+            .failures
             .values()
-            .filter(|until| now < **until)
+            .filter(|failed_at| is_recent(**failed_at, self.duration, now))
             .count();
 
         let gauge = ConstGauge::new(addresses);
@@ -119,28 +119,33 @@ impl Collector for Backoff {
 impl State {
     fn new() -> Self {
         Self {
-            backed_off_until: HashMap::new(),
+            failures: HashMap::new(),
             last_sweep: Instant::now(),
         }
     }
 
-    fn add(&mut self, socket: SocketAddr, reason: BackoffReason, until: Instant) {
-        self.backed_off_until.insert(socket, until);
+    fn add(&mut self, socket: SocketAddr, reason: BackoffReason, at: Instant) {
+        self.failures.insert(socket, at);
         tracing::debug!(address = %socket, ?reason, "backed off from a failed address");
     }
 
     fn clear(&mut self, socket: SocketAddr) {
-        if self.backed_off_until.remove(&socket).is_some() {
+        if self.failures.remove(&socket).is_some() {
             tracing::debug!(address = %socket, "cleared the backoff of an address that answered");
         }
     }
 
-    fn sweep(&mut self, now: Instant) {
+    fn sweep(&mut self, now: Instant, duration: Duration) {
         if now - self.last_sweep >= SWEEP_INTERVAL {
-            self.backed_off_until.retain(|_, until| now < *until);
+            self.failures
+                .retain(|_, failed_at| is_recent(*failed_at, duration, now));
             self.last_sweep = now;
         }
     }
+}
+
+fn is_recent(failed_at: Instant, duration: Duration, now: Instant) -> bool {
+    now < failed_at + duration
 }
 
 #[derive(Debug, PartialEq)]
@@ -219,7 +224,7 @@ mod tests {
 
         tokio::time::advance(DURATION).await;
         backoff.on_dial_result(&multiaddr("/ip4/5.6.7.8/tcp/30333"), &Ok(()));
-        assert!(backoff.lock().backed_off_until.is_empty());
+        assert!(backoff.lock().failures.is_empty());
     }
 
     #[test]
