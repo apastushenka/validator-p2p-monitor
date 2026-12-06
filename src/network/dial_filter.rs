@@ -57,39 +57,6 @@ impl<T> Transport<T> {
     }
 }
 
-/// Shared by the filters of all transports, so that each metric is registered once.
-#[derive(Clone)]
-pub struct Metrics {
-    skipped: Family<SkipLabels, Counter>,
-}
-
-impl Metrics {
-    pub fn new(registry: &mut Registry) -> Self {
-        let skipped = Family::default();
-        // Both reasons show from the start, at zero, rather than after their first skipped dial.
-        for reason in [SkipReason::NotGlobal, SkipReason::Backoff] {
-            skipped.get_or_create_owned(&SkipLabels { reason });
-        }
-        registry.sub_registry_with_prefix("dial_filter").register(
-            "skipped",
-            "Dials skipped before they reach the network, by reason",
-            skipped.clone(),
-        );
-        Self { skipped }
-    }
-}
-
-#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
-struct SkipLabels {
-    reason: SkipReason,
-}
-
-#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelValue)]
-enum SkipReason {
-    NotGlobal,
-    Backoff,
-}
-
 impl<T> libp2p::Transport for Transport<T>
 where
     T: libp2p::Transport<Error = ConnectError> + Unpin,
@@ -153,6 +120,39 @@ pub enum Error {
     Connect(ConnectError),
     #[error("not dialed, as the address failed recently: {0}")]
     BackedOff(BackoffReason),
+}
+
+/// Shared by the filters of all transports, so that each metric is registered once.
+#[derive(Clone)]
+pub struct Metrics {
+    skipped: Family<SkipLabels, Counter>,
+}
+
+impl Metrics {
+    pub fn new(registry: &mut Registry) -> Self {
+        let skipped = Family::default();
+        // Both reasons show from the start, at zero, rather than after their first skipped dial.
+        for reason in [SkipReason::NotGlobal, SkipReason::Backoff] {
+            skipped.get_or_create_owned(&SkipLabels { reason });
+        }
+        registry.sub_registry_with_prefix("dial_filter").register(
+            "skipped",
+            "Dials skipped before they reach the network, by reason",
+            skipped.clone(),
+        );
+        Self { skipped }
+    }
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+struct SkipLabels {
+    reason: SkipReason,
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelValue)]
+enum SkipReason {
+    NotGlobal,
+    Backoff,
 }
 
 #[cfg(test)]

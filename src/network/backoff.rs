@@ -31,12 +31,6 @@ pub struct Backoff {
     state: Arc<Mutex<State>>,
 }
 
-#[derive(Debug)]
-struct State {
-    failures: HashMap<SocketAddr, (Instant, BackoffReason)>,
-    last_sweep: Instant,
-}
-
 impl Backoff {
     pub fn new(duration: Duration, exempt: HashSet<PeerId>, registry: &mut Registry) -> Self {
         let backoff = Self {
@@ -140,6 +134,12 @@ impl BackoffReason {
             TransportTimeoutError::TimerError(_) => None,
         }
     }
+}
+
+#[derive(Debug)]
+struct State {
+    failures: HashMap<SocketAddr, (Instant, BackoffReason)>,
+    last_sweep: Instant,
 }
 
 impl State {
