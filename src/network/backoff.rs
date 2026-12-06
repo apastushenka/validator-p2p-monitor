@@ -73,7 +73,7 @@ impl Backoff {
         match result {
             Ok(_) => state.clear(socket),
             Err(error) => {
-                if let Some(reason) = Reason::from_error(error) {
+                if let Some(reason) = BackoffReason::from_error(error) {
                     state.add(socket, reason, now + self.duration);
                 }
             }
@@ -124,7 +124,7 @@ impl State {
         }
     }
 
-    fn add(&mut self, socket: SocketAddr, reason: Reason, until: Instant) {
+    fn add(&mut self, socket: SocketAddr, reason: BackoffReason, until: Instant) {
         self.backed_off_until.insert(socket, until);
         tracing::debug!(address = %socket, ?reason, "backed off from a failed address");
     }
@@ -144,13 +144,13 @@ impl State {
 }
 
 #[derive(Debug, PartialEq)]
-enum Reason {
+enum BackoffReason {
     Timeout,
     ConnectionRefused,
     HostUnreachable,
 }
 
-impl Reason {
+impl BackoffReason {
     /// `None` for failures on this machine's side, such as a missing route.
     fn from_error(error: &ConnectError) -> Option<Self> {
         match error {
@@ -172,7 +172,7 @@ mod tests {
     use libp2p::{Multiaddr, PeerId, core::transport::timeout::TransportTimeoutError};
     use prometheus_client::registry::Registry;
 
-    use super::{Backoff, ConnectError, Reason};
+    use super::{Backoff, BackoffReason, ConnectError};
 
     const DURATION: Duration = Duration::from_secs(600);
     const ADDRESS: &str = "/ip4/1.2.3.4/tcp/30333";
@@ -225,19 +225,19 @@ mod tests {
     #[test]
     fn only_failures_of_the_remote_side_count() {
         assert_eq!(
-            Reason::from_error(&TransportTimeoutError::Timeout),
-            Some(Reason::Timeout)
+            BackoffReason::from_error(&TransportTimeoutError::Timeout),
+            Some(BackoffReason::Timeout)
         );
         assert_eq!(
-            Reason::from_error(&io_error(io::ErrorKind::ConnectionRefused)),
-            Some(Reason::ConnectionRefused)
+            BackoffReason::from_error(&io_error(io::ErrorKind::ConnectionRefused)),
+            Some(BackoffReason::ConnectionRefused)
         );
         assert_eq!(
-            Reason::from_error(&io_error(io::ErrorKind::HostUnreachable)),
-            Some(Reason::HostUnreachable)
+            BackoffReason::from_error(&io_error(io::ErrorKind::HostUnreachable)),
+            Some(BackoffReason::HostUnreachable)
         );
         assert_eq!(
-            Reason::from_error(&io_error(io::ErrorKind::NetworkUnreachable)),
+            BackoffReason::from_error(&io_error(io::ErrorKind::NetworkUnreachable)),
             None
         );
     }
