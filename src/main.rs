@@ -30,6 +30,8 @@ use crate::{chain::Chain, cli::Cli, network::Network};
 /// kills the process.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(8);
 
+const METRICS_PREFIX: &str = "validator_p2p";
+
 #[tokio::main]
 async fn main() -> ExitCode {
     init_logging();
@@ -87,7 +89,7 @@ async fn run_monitor(
         network.join().await?;
         let validator_set = chain.current_validator_set().await?;
         readiness_tx.send_replace(true);
-        monitor::run(chain, network, validator_set, interval).await
+        monitor::run(chain, network, validator_set, interval, registry).await
     };
 
     tokio::select! {

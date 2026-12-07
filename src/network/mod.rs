@@ -160,7 +160,7 @@ async fn swarm(
     let mut registry = registry
         .lock()
         .expect("nothing panics while the registry is locked");
-    let monitor_registry = registry.sub_registry_with_prefix("validator_p2p");
+    let monitor_registry = registry.sub_registry_with_prefix(crate::METRICS_PREFIX);
     let filter_metrics = dial_filter::Metrics::new(monitor_registry);
 
     // Boot nodes stay dialable, so that the monitor finds its way back after an outage.
