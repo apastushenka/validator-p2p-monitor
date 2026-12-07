@@ -12,11 +12,11 @@ mod event_loop;
 mod probe;
 mod reachability;
 
-use std::{error::Error, str::FromStr, sync::Mutex, time::Duration};
+use std::{str::FromStr, sync::Mutex, time::Duration};
 
 use anyhow::Context;
 use libp2p::{
-    Multiaddr, PeerId, Swarm, SwarmBuilder, Transport,
+    Multiaddr, PeerId, Swarm, Transport,
     core::{
         muxing::StreamMuxerBox,
         transport::{Boxed, timeout::TransportTimeout},
@@ -25,7 +25,7 @@ use libp2p::{
     dns, identify,
     identity::{Keypair, PublicKey},
     kad::{self, QueryResult, QueryStats, RecordKey, store::MemoryStore},
-    metrics::Metrics,
+    metrics::{BandwidthTransport, Metrics},
     noise,
     swarm::{DialError, NetworkBehaviour},
     tcp, websocket, yamux,
@@ -169,17 +169,19 @@ async fn swarm(
         monitor_registry,
     );
 
-    Ok(SwarmBuilder::with_existing_identity(keypair)
-        .with_tokio()
-        .with_other_transport(|key| transport(key, &backoff, &filter_metrics))?
-        .with_bandwidth_metrics(&mut registry)
-        .with_behaviour(|key| Behaviour {
-            identify: identify(key.public()),
-            kademlia: dht::kademlia(key.public().to_peer_id(), genesis_hash, bootnodes),
-        })?
-        .with_swarm_config(std::convert::identity)
-        .with_connection_timeout(DIAL_TIMEOUT)
-        .build())
+    let transport = transport(&keypair, &backoff, &filter_metrics, &mut registry)?;
+    let local_peer_id = keypair.public().to_peer_id();
+    let behaviour = Behaviour {
+        identify: identify(keypair.public()),
+        kademlia: dht::kademlia(local_peer_id, genesis_hash, bootnodes),
+    };
+
+    Ok(Swarm::new(
+        transport,
+        behaviour,
+        local_peer_id,
+        libp2p::swarm::Config::with_tokio_executor(),
+    ))
 }
 
 fn identify(key: PublicKey) -> identify::Behaviour {
@@ -193,7 +195,8 @@ fn transport(
     key: &Keypair,
     backoff: &Backoff,
     metrics: &dial_filter::Metrics,
-) -> Result<Boxed<(PeerId, StreamMuxerBox)>, Box<dyn Error + Send + Sync>> {
+    registry: &mut Registry,
+) -> anyhow::Result<Boxed<(PeerId, StreamMuxerBox)>> {
     // DNS sits above the handshake, as in libp2p's builder: when a resolved address takes the TCP
     // connection but fails the handshake, DNS goes on to the next one.
     let plain = dns::tokio::Transport::system(
@@ -214,10 +217,14 @@ fn transport(
     .authenticate(noise::Config::new(key)?)
     .multiplex(yamux::Config::default());
 
-    Ok(websocket
+    let transport = websocket
         .map(|(peer_id, muxer), _| (peer_id, StreamMuxerBox::new(muxer)))
         .or_transport(plain.map(|(peer_id, muxer), _| (peer_id, StreamMuxerBox::new(muxer))))
-        .map(|either, _| either.into_inner())
+        .map(|either, _| either.into_inner());
+    let transport = TransportTimeout::new(transport, DIAL_TIMEOUT);
+
+    Ok(BandwidthTransport::new(transport, registry)
+        .map(|(peer_id, muxer), _| (peer_id, StreamMuxerBox::new(muxer)))
         .boxed())
 }
 
