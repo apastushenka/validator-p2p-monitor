@@ -1,5 +1,4 @@
-//! The monitor as a service, which takes the validators in turn rather than in passes over the
-//! whole set.
+//! The monitor, which takes the validators in turn rather than in passes over the whole set.
 
 mod schedule;
 
@@ -20,7 +19,7 @@ use crate::{
 /// going unnoticed for a whole interval; this cap keeps the set fresh with a long interval too.
 const MAX_SESSION_POLL: Duration = Duration::from_secs(10 * 60);
 
-/// The first check that fails stops the service.
+/// The first check that fails stops the monitor.
 pub async fn run(
     chain: Chain,
     network: Network,

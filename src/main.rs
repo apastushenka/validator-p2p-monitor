@@ -3,10 +3,10 @@ mod address;
 mod chain;
 mod check;
 mod cli;
+mod monitor;
 mod network;
 mod record;
 mod server;
-mod service;
 
 use std::{
     io::{self, IsTerminal},
@@ -88,7 +88,7 @@ async fn monitor(
         network.join().await?;
         let validator_set = chain.current_validator_set().await?;
         readiness_tx.send_replace(true);
-        service::run(chain, network, validator_set, interval).await
+        monitor::run(chain, network, validator_set, interval).await
     };
 
     tokio::select! {
