@@ -1,12 +1,11 @@
 mod account;
 mod address;
 mod chain;
-mod check;
 mod cli;
+mod monitor;
 mod network;
 mod record;
 mod server;
-mod service;
 
 use std::{
     io::{self, IsTerminal},
@@ -53,7 +52,7 @@ async fn run() -> anyhow::Result<()> {
 
     tokio::select! {
         result = server::serve(&cli, readiness_rx, registry.clone(), token.clone()) => result,
-        result = monitor(&cli, readiness_tx, &registry) => result,
+        result = run_monitor(&cli, readiness_tx, &registry) => result,
         _ = async {
             shutdown.await;
             token.cancel();
@@ -65,7 +64,7 @@ async fn run() -> anyhow::Result<()> {
     }
 }
 
-async fn monitor(
+async fn run_monitor(
     cli: &Cli,
     readiness_tx: watch::Sender<bool>,
     registry: &Mutex<Registry>,
@@ -88,7 +87,7 @@ async fn monitor(
         network.join().await?;
         let validator_set = chain.current_validator_set().await?;
         readiness_tx.send_replace(true);
-        service::run(chain, network, validator_set, interval).await
+        monitor::run(chain, network, validator_set, interval).await
     };
 
     tokio::select! {
