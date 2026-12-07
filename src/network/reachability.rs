@@ -17,6 +17,8 @@ pub enum Reachability {
     Refused,
     /// TCP connected, but a handshake failed: TLS, WebSocket, noise or yamux.
     HandshakeFailed,
+    /// A node answered, but with a peer id other than the record's.
+    WrongPeerId,
     /// The dial failed on this machine's side or in DNS.
     NotChecked,
     /// A connection came up at some address.

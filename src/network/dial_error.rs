@@ -45,11 +45,11 @@ impl DialFailure for DialError {
                 .map(|(_, error)| transport_error_reachability(error))
                 .max()
                 .unwrap_or(Reachability::NotChecked),
+            Self::WrongPeerId { .. } => Reachability::WrongPeerId,
             Self::LocalPeerId { .. }
             | Self::NoAddresses
             | Self::DialPeerConditionFalse(_)
             | Self::Aborted
-            | Self::WrongPeerId { .. }
             | Self::Denied { .. } => Reachability::NotChecked,
         }
     }
