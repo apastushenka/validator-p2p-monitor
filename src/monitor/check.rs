@@ -2,8 +2,6 @@
 //! whether it published a valid record in the DHT, and whether it takes connections at the
 //! addresses it publishes in each IP family.
 
-use std::fmt;
-
 use crate::{
     address::Family,
     chain::Validator,
@@ -11,7 +9,8 @@ use crate::{
     record::{Published, Records},
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, derive_more::Display)]
+#[display(rename_all = "snake_case")]
 pub enum Outcome {
     /// A version passed verification, even if the lookup then ran out of time.
     Found,
@@ -34,17 +33,6 @@ impl Outcome {
         } else {
             Self::NotFound
         }
-    }
-}
-
-impl fmt::Display for Outcome {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Found => "found",
-            Self::Invalid => "invalid",
-            Self::NotFound => "not_found",
-            Self::Timeout => "timeout",
-        })
     }
 }
 
@@ -71,6 +59,8 @@ pub async fn run(network: Network, validator: Validator) -> anyhow::Result<Outco
     Ok(outcome)
 }
 
+#[derive(derive_more::Display)]
+#[display(rename_all = "snake_case")]
 enum Reachability {
     Reachable,
     Unreachable,
@@ -93,17 +83,6 @@ impl Reachability {
             }
         }
         Ok(Self::Unreachable)
-    }
-}
-
-impl fmt::Display for Reachability {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Reachable => "reachable",
-            Self::Unreachable => "unreachable",
-            Self::NotPublished => "not_published",
-            Self::OnlyPrivate => "only_private",
-        })
     }
 }
 
