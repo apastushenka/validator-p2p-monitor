@@ -5,7 +5,7 @@
 use crate::{
     address::Family,
     chain::Validator,
-    network::{Network, RecordLookup},
+    network::{Network, Reachability, RecordLookup},
     record::{Published, Records},
 };
 
@@ -43,8 +43,8 @@ pub async fn run(network: Network, validator: Validator) -> anyhow::Result<Outco
     let records = Records::decode(&lookup.versions, &validator.authority_discovery_key);
     let outcome = Outcome::new(&lookup, !records.is_empty());
     let (ipv4, ipv6) = tokio::try_join!(
-        Reachability::probe(&network, records.addresses(Family::Ipv4)),
-        Reachability::probe(&network, records.addresses(Family::Ipv6)),
+        reachability(&network, records.addresses(Family::Ipv4)),
+        reachability(&network, records.addresses(Family::Ipv6)),
     )?;
 
     tracing::info!(
@@ -59,31 +59,21 @@ pub async fn run(network: Network, validator: Validator) -> anyhow::Result<Outco
     Ok(outcome)
 }
 
-#[derive(derive_more::Display)]
-#[display(rename_all = "snake_case")]
-enum Reachability {
-    Reachable,
-    Unreachable,
-    NotPublished,
-    OnlyPrivate,
-}
+async fn reachability(network: &Network, published: Published) -> anyhow::Result<Reachability> {
+    let peers = match published {
+        Published::Dialable(peers) => peers,
+        Published::OnlyPrivate => return Ok(Reachability::OnlyPrivate),
+        Published::Nothing => return Ok(Reachability::NotPublished),
+    };
 
-impl Reachability {
-    async fn probe(network: &Network, published: Published) -> anyhow::Result<Self> {
-        let peers = match published {
-            Published::Dialable(peers) => peers,
-            Published::OnlyPrivate => return Ok(Self::OnlyPrivate),
-            Published::Nothing => return Ok(Self::NotPublished),
-        };
-
-        for (peer_id, addresses) in peers {
-            let reached = network.probe(peer_id, addresses).await?;
-            if reached {
-                return Ok(Self::Reachable);
-            }
+    for (peer_id, addresses) in peers {
+        let reachability = network.probe(peer_id, addresses).await?;
+        if reachability == Reachability::Reachable {
+            return Ok(reachability);
         }
-        Ok(Self::Unreachable)
     }
+
+    Ok(Reachability::Unreachable)
 }
 
 #[cfg(test)]

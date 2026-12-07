@@ -10,6 +10,7 @@ mod dht;
 mod dial_filter;
 mod event_loop;
 mod probe;
+mod reachability;
 
 use std::{error::Error, str::FromStr, sync::Mutex, time::Duration};
 
@@ -32,8 +33,11 @@ use libp2p::{
 use prometheus_client::registry::Registry;
 use tokio::sync::{mpsc, oneshot};
 
-pub use self::dht::{Bootnode, RecordLookup};
 use self::{backoff::Backoff, event_loop::EventLoop};
+pub use self::{
+    dht::{Bootnode, RecordLookup},
+    reachability::Reachability,
+};
 
 const STOPPED: &str = "the network event loop stopped";
 
