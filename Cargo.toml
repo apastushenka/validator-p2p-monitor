@@ -12,6 +12,7 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "toki
 blake2 = { version = "0.10.6" }
 bs58 = { version = "0.5.1" }
 clap = { version = "4.6.9", features = ["derive"] }
+derive_more = { version = "2.1.1", features = ["display"] }
 futures = { version = "0.3.34" }
 hex = { version = "0.4.3" }
 ip_network = { version = "0.4.1" }
