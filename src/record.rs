@@ -1,5 +1,5 @@
-//! Decoding and verification of a validator's authority discovery record, and what kind of
-//! addresses it publishes in each IP family, without the network.
+//! Decoding and verification of a validator's authority discovery record, what its lookup came
+//! to, and what kind of addresses it publishes in each IP family, without the network.
 
 use std::{
     collections::HashMap,
@@ -12,7 +12,10 @@ use libp2p::{Multiaddr, PeerId, identity::PublicKey};
 use parity_scale_codec::Decode;
 use prost::Message;
 
-use crate::address::{self, Family};
+use crate::{
+    address::{self, Family},
+    network::RecordLookup,
+};
 
 /// The schnorrkel signing context of every sr25519 signature in Substrate, `SIGNING_CTX` in
 /// sp-core.
@@ -26,19 +29,27 @@ pub enum Published {
     Nothing,
 }
 
-pub struct Records(Vec<Record>);
+pub struct Records {
+    records: Vec<Record>,
+    outcome: Outcome,
+}
 
 impl Records {
     /// Verifies each version and keeps the records that `newest` picks from those that pass.
-    pub fn decode(versions: &[Vec<u8>], authority_discovery_key: &[u8; 32]) -> Self {
-        let verified = versions
+    pub fn decode(lookup: &RecordLookup, authority_discovery_key: &[u8; 32]) -> Self {
+        let verified = lookup
+            .versions
             .iter()
             .filter_map(|value| Record::decode(value, authority_discovery_key).ok());
-        Self(newest(verified))
+
+        let records = newest(verified);
+        let outcome = Outcome::new(lookup, &records);
+
+        Self { records, outcome }
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+    pub fn outcome(&self) -> Outcome {
+        self.outcome
     }
 
     /// A name counts as dialable, as the dial filter checks its IPs once resolved.
@@ -46,7 +57,7 @@ impl Records {
         let mut dialable: HashMap<PeerId, Vec<Multiaddr>> = HashMap::new();
         let mut private = false;
 
-        for record in &self.0 {
+        for record in &self.records {
             for address in &record.addresses {
                 if !address::is_over_tcp(address) {
                     continue;
@@ -72,6 +83,33 @@ impl Records {
             Published::OnlyPrivate
         } else {
             Published::Nothing
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, derive_more::Display)]
+#[display(rename_all = "snake_case")]
+pub enum Outcome {
+    /// A version passed verification, even if the lookup then ran out of time.
+    Found,
+    /// Peers returned the record, but no version could be decoded and verified.
+    Invalid,
+    /// The lookup ended in time, and no peer returned the record.
+    NotFound,
+    /// The lookup ran out of time before any peer returned the record.
+    Timeout,
+}
+
+impl Outcome {
+    fn new(lookup: &RecordLookup, records: &[Record]) -> Self {
+        if !records.is_empty() {
+            Self::Found
+        } else if !lookup.versions.is_empty() {
+            Self::Invalid
+        } else if lookup.timed_out {
+            Self::Timeout
+        } else {
+            Self::NotFound
         }
     }
 }
@@ -248,8 +286,8 @@ mod tests {
     use parity_scale_codec::Encode;
     use prost::Message as _;
 
-    use super::{Published, Record, Records, SIGNING_CONTEXT, newest, schema};
-    use crate::address::Family;
+    use super::{Outcome, Published, Record, Records, SIGNING_CONTEXT, newest, schema};
+    use crate::{address::Family, network::RecordLookup};
 
     fn keys() -> (schnorrkel::Keypair, [u8; 32], Keypair) {
         let authority = schnorrkel::Keypair::generate();
@@ -481,9 +519,60 @@ mod tests {
         assert_eq!(peers(&newest(records)), all);
     }
 
+    fn outcome(versions: Vec<Vec<u8>>, timed_out: bool, authority_key: &[u8; 32]) -> Outcome {
+        let lookup = RecordLookup {
+            versions,
+            timed_out,
+            peers_answered: 0,
+        };
+
+        Records::decode(&lookup, authority_key).outcome()
+    }
+
+    #[test]
+    fn record_verified_before_timeout_is_found() {
+        let (authority, authority_key, peer) = keys();
+        let value = published(&authority, &peer, &[address(&peer, "1.2.3.4")], None);
+
+        assert!(matches!(
+            outcome(vec![value], true, &authority_key),
+            Outcome::Found
+        ));
+    }
+
+    #[test]
+    fn versions_that_all_fail_verification_are_invalid() {
+        let versions = vec![b"record".to_vec(); 2];
+
+        assert!(matches!(
+            outcome(versions.clone(), false, &[0; 32]),
+            Outcome::Invalid
+        ));
+        assert!(matches!(
+            outcome(versions, true, &[0; 32]),
+            Outcome::Invalid
+        ));
+    }
+
+    #[test]
+    fn lookup_out_of_time_without_record_is_timeout() {
+        assert!(matches!(
+            outcome(Vec::new(), true, &[0; 32]),
+            Outcome::Timeout
+        ));
+    }
+
+    #[test]
+    fn lookup_in_time_without_record_is_not_found() {
+        assert!(matches!(
+            outcome(Vec::new(), false, &[0; 32]),
+            Outcome::NotFound
+        ));
+    }
+
     fn records(records: &[(PeerId, &[&str])]) -> Records {
-        Records(
-            records
+        Records {
+            records: records
                 .iter()
                 .map(|(peer_id, addresses)| Record {
                     peer_id: *peer_id,
@@ -491,7 +580,8 @@ mod tests {
                     creation_time: None,
                 })
                 .collect(),
-        )
+            outcome: Outcome::Found,
+        }
     }
 
     fn dialable(peers: &[(PeerId, &[&str])]) -> Published {

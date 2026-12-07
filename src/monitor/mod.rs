@@ -9,10 +9,11 @@ use futures::{Stream, StreamExt, stream};
 use tokio::time::{self, Instant, Interval, MissedTickBehavior};
 use tokio_util::task::JoinMap;
 
-use self::{check::Outcome, schedule::Schedule};
+use self::schedule::Schedule;
 use crate::{
     chain::{Chain, Validator, ValidatorSet},
     network::Network,
+    record::Outcome,
 };
 
 /// The longest the session goes unread. Half the check interval keeps a change of the set from
