@@ -52,7 +52,7 @@ async fn run() -> anyhow::Result<()> {
 
     tokio::select! {
         result = server::serve(&cli, readiness_rx, registry.clone(), token.clone()) => result,
-        result = monitor(&cli, readiness_tx, &registry) => result,
+        result = run_monitor(&cli, readiness_tx, &registry) => result,
         _ = async {
             shutdown.await;
             token.cancel();
@@ -64,7 +64,7 @@ async fn run() -> anyhow::Result<()> {
     }
 }
 
-async fn monitor(
+async fn run_monitor(
     cli: &Cli,
     readiness_tx: watch::Sender<bool>,
     registry: &Mutex<Registry>,
