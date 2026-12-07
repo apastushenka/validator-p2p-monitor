@@ -31,12 +31,6 @@ pub struct Backoff {
     state: Arc<Mutex<State>>,
 }
 
-#[derive(Debug)]
-struct State {
-    backed_off_until: HashMap<SocketAddr, Instant>,
-    last_sweep: Instant,
-}
-
 impl Backoff {
     pub fn new(duration: Duration, exempt: HashSet<PeerId>, registry: &mut Registry) -> Self {
         let backoff = Self {
@@ -52,15 +46,16 @@ impl Backoff {
         backoff
     }
 
-    pub fn is_backed_off(&self, address: &Multiaddr) -> bool {
-        let Some(socket) = self.tracked(address) else {
-            return false;
-        };
+    pub fn backed_off(&self, address: &Multiaddr) -> Option<BackoffReason> {
+        let socket = self.tracked(address)?;
+        let state = self.lock();
+        let (failed_at, reason) = state.failures.get(&socket)?;
 
-        self.lock()
-            .backed_off_until
-            .get(&socket)
-            .is_some_and(|until| Instant::now() < *until)
+        if is_recent(*failed_at, self.duration, Instant::now()) {
+            return Some(*reason);
+        }
+
+        None
     }
 
     pub fn on_dial_result<T>(&self, address: &Multiaddr, result: &Result<T, ConnectError>) {
@@ -73,12 +68,12 @@ impl Backoff {
         match result {
             Ok(_) => state.clear(socket),
             Err(error) => {
-                if let Some(reason) = Reason::from_error(error) {
-                    state.add(socket, reason, now + self.duration);
+                if let Some(reason) = BackoffReason::from_error(error) {
+                    state.add(socket, reason, now);
                 }
             }
         }
-        state.sweep(now);
+        state.sweep(now, self.duration);
     }
 
     fn tracked(&self, address: &Multiaddr) -> Option<SocketAddr> {
@@ -100,9 +95,9 @@ impl Collector for Backoff {
         let now = Instant::now();
         let addresses = self
             .lock()
-            .backed_off_until
+            .failures
             .values()
-            .filter(|until| now < **until)
+            .filter(|(failed_at, _)| is_recent(*failed_at, self.duration, now))
             .count();
 
         let gauge = ConstGauge::new(addresses);
@@ -116,43 +111,19 @@ impl Collector for Backoff {
     }
 }
 
-impl State {
-    fn new() -> Self {
-        Self {
-            backed_off_until: HashMap::new(),
-            last_sweep: Instant::now(),
-        }
-    }
-
-    fn add(&mut self, socket: SocketAddr, reason: Reason, until: Instant) {
-        self.backed_off_until.insert(socket, until);
-        tracing::debug!(address = %socket, ?reason, "backed off from a failed address");
-    }
-
-    fn clear(&mut self, socket: SocketAddr) {
-        if self.backed_off_until.remove(&socket).is_some() {
-            tracing::debug!(address = %socket, "cleared the backoff of an address that answered");
-        }
-    }
-
-    fn sweep(&mut self, now: Instant) {
-        if now - self.last_sweep >= SWEEP_INTERVAL {
-            self.backed_off_until.retain(|_, until| now < *until);
-            self.last_sweep = now;
-        }
-    }
-}
-
-#[derive(Debug, PartialEq)]
-enum Reason {
+#[derive(Clone, Copy, Debug, PartialEq, derive_more::Display)]
+pub enum BackoffReason {
+    #[display("timeout")]
     Timeout,
+    #[display("connection refused")]
     ConnectionRefused,
+    #[display("host unreachable")]
     HostUnreachable,
 }
 
-impl Reason {
+impl BackoffReason {
     /// `None` for failures on this machine's side, such as a missing route.
-    fn from_error(error: &ConnectError) -> Option<Self> {
+    pub fn from_error(error: &ConnectError) -> Option<Self> {
         match error {
             TransportTimeoutError::Timeout => Some(Self::Timeout),
             TransportTimeoutError::Other(error) => match error.kind() {
@@ -165,6 +136,44 @@ impl Reason {
     }
 }
 
+#[derive(Debug)]
+struct State {
+    failures: HashMap<SocketAddr, (Instant, BackoffReason)>,
+    last_sweep: Instant,
+}
+
+impl State {
+    fn new() -> Self {
+        Self {
+            failures: HashMap::new(),
+            last_sweep: Instant::now(),
+        }
+    }
+
+    fn add(&mut self, socket: SocketAddr, reason: BackoffReason, at: Instant) {
+        self.failures.insert(socket, (at, reason));
+        tracing::debug!(address = %socket, ?reason, "backed off from a failed address");
+    }
+
+    fn clear(&mut self, socket: SocketAddr) {
+        if self.failures.remove(&socket).is_some() {
+            tracing::debug!(address = %socket, "cleared the backoff of an address that answered");
+        }
+    }
+
+    fn sweep(&mut self, now: Instant, duration: Duration) {
+        if now - self.last_sweep >= SWEEP_INTERVAL {
+            self.failures
+                .retain(|_, (failed_at, _)| is_recent(*failed_at, duration, now));
+            self.last_sweep = now;
+        }
+    }
+}
+
+fn is_recent(failed_at: Instant, duration: Duration, now: Instant) -> bool {
+    now < failed_at + duration
+}
+
 #[cfg(test)]
 mod tests {
     use std::{collections::HashSet, io, time::Duration};
@@ -172,7 +181,7 @@ mod tests {
     use libp2p::{Multiaddr, PeerId, core::transport::timeout::TransportTimeoutError};
     use prometheus_client::registry::Registry;
 
-    use super::{Backoff, ConnectError, Reason};
+    use super::{Backoff, BackoffReason, ConnectError};
 
     const DURATION: Duration = Duration::from_secs(600);
     const ADDRESS: &str = "/ip4/1.2.3.4/tcp/30333";
@@ -194,13 +203,13 @@ mod tests {
         let backoff = Backoff::new(DURATION, HashSet::new(), &mut Registry::default());
         let address = multiaddr(ADDRESS);
         backoff.on_dial_result(&address, &timed_out());
-        assert!(backoff.is_backed_off(&address));
+        assert_eq!(backoff.backed_off(&address), Some(BackoffReason::Timeout));
 
         tokio::time::advance(DURATION - Duration::from_secs(1)).await;
-        assert!(backoff.is_backed_off(&address));
+        assert_eq!(backoff.backed_off(&address), Some(BackoffReason::Timeout));
 
         tokio::time::advance(Duration::from_secs(1)).await;
-        assert!(!backoff.is_backed_off(&address));
+        assert_eq!(backoff.backed_off(&address), None);
     }
 
     #[tokio::test(start_paused = true)]
@@ -209,7 +218,7 @@ mod tests {
         let address = multiaddr(ADDRESS);
         backoff.on_dial_result(&address, &timed_out());
         backoff.on_dial_result(&address, &Ok(()));
-        assert!(!backoff.is_backed_off(&address));
+        assert_eq!(backoff.backed_off(&address), None);
     }
 
     #[tokio::test(start_paused = true)]
@@ -219,25 +228,25 @@ mod tests {
 
         tokio::time::advance(DURATION).await;
         backoff.on_dial_result(&multiaddr("/ip4/5.6.7.8/tcp/30333"), &Ok(()));
-        assert!(backoff.lock().backed_off_until.is_empty());
+        assert!(backoff.lock().failures.is_empty());
     }
 
     #[test]
     fn only_failures_of_the_remote_side_count() {
         assert_eq!(
-            Reason::from_error(&TransportTimeoutError::Timeout),
-            Some(Reason::Timeout)
+            BackoffReason::from_error(&TransportTimeoutError::Timeout),
+            Some(BackoffReason::Timeout)
         );
         assert_eq!(
-            Reason::from_error(&io_error(io::ErrorKind::ConnectionRefused)),
-            Some(Reason::ConnectionRefused)
+            BackoffReason::from_error(&io_error(io::ErrorKind::ConnectionRefused)),
+            Some(BackoffReason::ConnectionRefused)
         );
         assert_eq!(
-            Reason::from_error(&io_error(io::ErrorKind::HostUnreachable)),
-            Some(Reason::HostUnreachable)
+            BackoffReason::from_error(&io_error(io::ErrorKind::HostUnreachable)),
+            Some(BackoffReason::HostUnreachable)
         );
         assert_eq!(
-            Reason::from_error(&io_error(io::ErrorKind::NetworkUnreachable)),
+            BackoffReason::from_error(&io_error(io::ErrorKind::NetworkUnreachable)),
             None
         );
     }
@@ -248,13 +257,13 @@ mod tests {
         let backoff = Backoff::new(DURATION, HashSet::from([exempt]), &mut Registry::default());
         let address = multiaddr(&format!("{ADDRESS}/p2p/{exempt}"));
         backoff.on_dial_result(&address, &timed_out());
-        assert!(!backoff.is_backed_off(&address));
+        assert_eq!(backoff.backed_off(&address), None);
 
         backoff.on_dial_result(
             &multiaddr(&format!("{ADDRESS}/p2p/{}", PeerId::random())),
             &timed_out(),
         );
-        assert!(!backoff.is_backed_off(&address));
+        assert_eq!(backoff.backed_off(&address), None);
     }
 
     #[tokio::test]
@@ -264,7 +273,11 @@ mod tests {
             &multiaddr(&format!("{ADDRESS}/p2p/{}", PeerId::random())),
             &timed_out(),
         );
-        assert!(backoff.is_backed_off(&multiaddr(ADDRESS)));
-        assert!(backoff.is_backed_off(&multiaddr(&format!("{ADDRESS}/p2p/{}", PeerId::random()))));
+        assert!(backoff.backed_off(&multiaddr(ADDRESS)).is_some());
+        assert!(
+            backoff
+                .backed_off(&multiaddr(&format!("{ADDRESS}/p2p/{}", PeerId::random())))
+                .is_some()
+        );
     }
 }
