@@ -4,11 +4,10 @@ use anyhow::Context;
 use libp2p::{Multiaddr, PeerId};
 use tokio::sync::oneshot;
 
-use super::{Command, Network, Reachability, STOPPED};
+use super::{Command, Network, Reachability, STOPPED, dial_error::DialFailure};
 
 impl Network {
-    /// Dial the peer only at these addresses, and return whether a connection with it came up,
-    /// closing the connection at once.
+    /// Dial the peer only at these addresses, closing the connection at once if it comes up.
     pub async fn probe(
         &self,
         peer_id: PeerId,
@@ -24,7 +23,7 @@ impl Network {
             Ok(()) => Ok(Reachability::Reachable),
             Err(error) => {
                 tracing::debug!(%peer_id, %error, "probe failed");
-                Ok(Reachability::Unreachable)
+                Ok(error.reachability())
             }
         }
     }
@@ -47,7 +46,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn probe_of_unsupported_address_fails() {
+    async fn unsupported_address_is_not_checked() {
         let network = network().await;
         let address: Multiaddr = "/ip4/8.8.8.8/udp/30333/quic-v1".parse().unwrap();
 
@@ -55,14 +54,14 @@ mod tests {
             .probe(PeerId::random(), vec![address])
             .await
             .unwrap();
-        assert_eq!(reachability, Reachability::Unreachable);
+        assert_eq!(reachability, Reachability::NotChecked);
     }
 
     #[tokio::test]
-    async fn probe_without_addresses_fails() {
+    async fn probe_without_addresses_is_not_checked() {
         let network = network().await;
 
         let reachability = network.probe(PeerId::random(), Vec::new()).await.unwrap();
-        assert_eq!(reachability, Reachability::Unreachable);
+        assert_eq!(reachability, Reachability::NotChecked);
     }
 }

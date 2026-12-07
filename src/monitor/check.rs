@@ -2,6 +2,8 @@
 //! whether it published a valid record in the DHT, and whether it takes connections at the
 //! addresses it publishes in each IP family.
 
+use std::cmp;
+
 use crate::{
     address::Family,
     chain::Validator,
@@ -66,14 +68,17 @@ async fn reachability(network: &Network, published: Published) -> anyhow::Result
         Published::Nothing => return Ok(Reachability::NotPublished),
     };
 
+    let mut best = Reachability::MIN;
     for (peer_id, addresses) in peers {
         let reachability = network.probe(peer_id, addresses).await?;
-        if reachability == Reachability::Reachable {
-            return Ok(reachability);
+
+        best = cmp::max(best, reachability);
+        if best == Reachability::Reachable {
+            break;
         }
     }
 
-    Ok(Reachability::Unreachable)
+    Ok(best)
 }
 
 #[cfg(test)]

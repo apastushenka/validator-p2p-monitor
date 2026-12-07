@@ -7,6 +7,7 @@
 
 mod backoff;
 mod dht;
+mod dial_error;
 mod dial_filter;
 mod event_loop;
 mod probe;
@@ -176,6 +177,7 @@ async fn swarm(
         kademlia: dht::kademlia(local_peer_id, genesis_hash, bootnodes),
     };
 
+    // Not built with `SwarmBuilder`: its wrappers would hide our error type from the probe.
     Ok(Swarm::new(
         transport,
         behaviour,
@@ -217,11 +219,19 @@ fn transport(
     .authenticate(noise::Config::new(key)?)
     .multiplex(yamux::Config::default());
 
-    let transport = websocket
+    // The timeout goes under `dial_error::Error`, so that the swarm sees only our error type.
+    let websocket = TransportTimeout::new(websocket, DIAL_TIMEOUT)
         .map(|(peer_id, muxer), _| (peer_id, StreamMuxerBox::new(muxer)))
-        .or_transport(plain.map(|(peer_id, muxer), _| (peer_id, StreamMuxerBox::new(muxer))))
-        .map(|either, _| either.into_inner());
-    let transport = TransportTimeout::new(transport, DIAL_TIMEOUT);
+        .map_err(dial_error::Error::new);
+
+    let plain = TransportTimeout::new(plain, DIAL_TIMEOUT)
+        .map(|(peer_id, muxer), _| (peer_id, StreamMuxerBox::new(muxer)))
+        .map_err(dial_error::Error::new);
+
+    let transport = websocket
+        .or_transport(plain)
+        .map(|either, _| either.into_inner())
+        .map_err(|either| either.into_inner());
 
     Ok(BandwidthTransport::new(transport, registry)
         .map(|(peer_id, muxer), _| (peer_id, StreamMuxerBox::new(muxer)))

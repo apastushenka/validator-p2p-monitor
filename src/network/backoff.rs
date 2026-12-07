@@ -123,7 +123,7 @@ pub enum BackoffReason {
 
 impl BackoffReason {
     /// `None` for failures on this machine's side, such as a missing route.
-    fn from_error(error: &ConnectError) -> Option<Self> {
+    pub fn from_error(error: &ConnectError) -> Option<Self> {
         match error {
             TransportTimeoutError::Timeout => Some(Self::Timeout),
             TransportTimeoutError::Other(error) => match error.kind() {
