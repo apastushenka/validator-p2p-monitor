@@ -19,7 +19,7 @@ pub enum Reachability {
     HandshakeFailed,
     /// A node answered, but with a peer id other than the record's.
     WrongPeerId,
-    /// The dial failed on this machine's side or in DNS.
+    /// The dial ended before it could tell anything about the node.
     NotChecked,
     /// A connection came up at some address.
     Reachable,

@@ -58,8 +58,9 @@ impl DialFailure for DialError {
 impl<E: DialFailure> DialFailure for TransportTimeoutError<E> {
     fn reachability(&self) -> Reachability {
         match self {
-            Self::Timeout => Reachability::NoAnswer,
-            Self::TimerError(_) => Reachability::NotChecked,
+            // TCP connect has its own, shorter timeout, so the overall one fires only on a
+            // stalled handshake or on an address the swarm never got to dial.
+            Self::Timeout | Self::TimerError(_) => Reachability::NotChecked,
             Self::Other(error) => error.reachability(),
         }
     }
@@ -246,10 +247,10 @@ mod tests {
     }
 
     #[test]
-    fn dial_timeout_is_no_answer() {
+    fn dial_timeout_is_not_checked() {
         assert_eq!(
             TransportTimeoutError::<dial_filter::Error>::Timeout.reachability(),
-            Reachability::NoAnswer
+            Reachability::NotChecked
         );
     }
 
