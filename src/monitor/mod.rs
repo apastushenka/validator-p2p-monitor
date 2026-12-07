@@ -1,5 +1,6 @@
 //! The monitor, which takes the validators in turn rather than in passes over the whole set.
 
+mod check;
 mod schedule;
 
 use std::{cmp, pin::pin, time::Duration};
@@ -8,10 +9,9 @@ use futures::{Stream, StreamExt, stream};
 use tokio::time::{self, Instant, Interval, MissedTickBehavior};
 use tokio_util::task::JoinMap;
 
-use self::schedule::Schedule;
+use self::{check::Outcome, schedule::Schedule};
 use crate::{
     chain::{Chain, Validator, ValidatorSet},
-    check::{self, Outcome},
     network::Network,
 };
 

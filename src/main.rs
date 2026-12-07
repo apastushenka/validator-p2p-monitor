@@ -1,7 +1,6 @@
 mod account;
 mod address;
 mod chain;
-mod check;
 mod cli;
 mod monitor;
 mod network;
