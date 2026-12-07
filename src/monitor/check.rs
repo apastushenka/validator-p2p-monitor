@@ -8,23 +8,23 @@ use crate::{
     address::Family,
     chain::Validator,
     network::{Network, Reachability},
-    record::{Outcome, Published, Records},
+    record::{DhtRecord, Published, RecordStatus},
 };
 
-pub async fn run(network: Network, validator: Validator) -> anyhow::Result<Outcome> {
+pub async fn run(network: Network, validator: Validator) -> anyhow::Result<RecordStatus> {
     let lookup = network
         .find_record(validator.authority_discovery_key)
         .await?;
 
-    let records = Records::decode(&lookup, &validator.authority_discovery_key);
+    let dht_record = DhtRecord::decode(&lookup, &validator.authority_discovery_key);
 
     let (ipv4, ipv6) = tokio::try_join!(
-        reachability(&network, records.addresses(Family::Ipv4)),
-        reachability(&network, records.addresses(Family::Ipv6)),
+        reachability(&network, dht_record.addresses(Family::Ipv4)),
+        reachability(&network, dht_record.addresses(Family::Ipv6)),
     )?;
 
     tracing::info!(
-        outcome = %records.outcome(),
+        outcome = %dht_record.status(),
         versions = lookup.versions.len(),
         peers_answered = lookup.peers_answered,
         %ipv4,
@@ -32,7 +32,7 @@ pub async fn run(network: Network, validator: Validator) -> anyhow::Result<Outco
         "checked",
     );
 
-    Ok(records.outcome())
+    Ok(dht_record.status())
 }
 
 async fn reachability(network: &Network, published: Published) -> anyhow::Result<Reachability> {

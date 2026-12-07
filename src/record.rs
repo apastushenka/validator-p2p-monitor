@@ -29,12 +29,13 @@ pub enum Published {
     Nothing,
 }
 
-pub struct Records {
+/// A validator's record as one lookup found it: the newest of the versions that pass verification.
+pub struct DhtRecord {
     records: Vec<Record>,
-    outcome: Outcome,
+    status: RecordStatus,
 }
 
-impl Records {
+impl DhtRecord {
     /// Verifies each version and keeps the records that `newest` picks from those that pass.
     pub fn decode(lookup: &RecordLookup, authority_discovery_key: &[u8; 32]) -> Self {
         let verified = lookup
@@ -43,13 +44,13 @@ impl Records {
             .filter_map(|value| Record::decode(value, authority_discovery_key).ok());
 
         let records = newest(verified);
-        let outcome = Outcome::new(lookup, &records);
+        let status = RecordStatus::new(lookup, &records);
 
-        Self { records, outcome }
+        Self { records, status }
     }
 
-    pub fn outcome(&self) -> Outcome {
-        self.outcome
+    pub fn status(&self) -> RecordStatus {
+        self.status
     }
 
     /// A name counts as dialable, as the dial filter checks its IPs once resolved.
@@ -89,7 +90,7 @@ impl Records {
 
 #[derive(Clone, Copy, PartialEq, Eq, derive_more::Display)]
 #[display(rename_all = "snake_case")]
-pub enum Outcome {
+pub enum RecordStatus {
     /// A version passed verification, even if the lookup then ran out of time.
     Found,
     /// Peers returned the record, but no version could be decoded and verified.
@@ -100,7 +101,7 @@ pub enum Outcome {
     Timeout,
 }
 
-impl Outcome {
+impl RecordStatus {
     fn new(lookup: &RecordLookup, records: &[Record]) -> Self {
         if !records.is_empty() {
             Self::Found
@@ -286,7 +287,7 @@ mod tests {
     use parity_scale_codec::Encode;
     use prost::Message as _;
 
-    use super::{Outcome, Published, Record, Records, SIGNING_CONTEXT, newest, schema};
+    use super::{DhtRecord, Published, Record, RecordStatus, SIGNING_CONTEXT, newest, schema};
     use crate::{address::Family, network::RecordLookup};
 
     fn keys() -> (schnorrkel::Keypair, [u8; 32], Keypair) {
@@ -519,14 +520,14 @@ mod tests {
         assert_eq!(peers(&newest(records)), all);
     }
 
-    fn outcome(versions: Vec<Vec<u8>>, timed_out: bool, authority_key: &[u8; 32]) -> Outcome {
+    fn status(versions: Vec<Vec<u8>>, timed_out: bool, authority_key: &[u8; 32]) -> RecordStatus {
         let lookup = RecordLookup {
             versions,
             timed_out,
             peers_answered: 0,
         };
 
-        Records::decode(&lookup, authority_key).outcome()
+        DhtRecord::decode(&lookup, authority_key).status()
     }
 
     #[test]
@@ -535,8 +536,8 @@ mod tests {
         let value = published(&authority, &peer, &[address(&peer, "1.2.3.4")], None);
 
         assert!(matches!(
-            outcome(vec![value], true, &authority_key),
-            Outcome::Found
+            status(vec![value], true, &authority_key),
+            RecordStatus::Found
         ));
     }
 
@@ -545,33 +546,33 @@ mod tests {
         let versions = vec![b"record".to_vec(); 2];
 
         assert!(matches!(
-            outcome(versions.clone(), false, &[0; 32]),
-            Outcome::Invalid
+            status(versions.clone(), false, &[0; 32]),
+            RecordStatus::Invalid
         ));
         assert!(matches!(
-            outcome(versions, true, &[0; 32]),
-            Outcome::Invalid
+            status(versions, true, &[0; 32]),
+            RecordStatus::Invalid
         ));
     }
 
     #[test]
     fn lookup_out_of_time_without_record_is_timeout() {
         assert!(matches!(
-            outcome(Vec::new(), true, &[0; 32]),
-            Outcome::Timeout
+            status(Vec::new(), true, &[0; 32]),
+            RecordStatus::Timeout
         ));
     }
 
     #[test]
     fn lookup_in_time_without_record_is_not_found() {
         assert!(matches!(
-            outcome(Vec::new(), false, &[0; 32]),
-            Outcome::NotFound
+            status(Vec::new(), false, &[0; 32]),
+            RecordStatus::NotFound
         ));
     }
 
-    fn records(records: &[(PeerId, &[&str])]) -> Records {
-        Records {
+    fn records(records: &[(PeerId, &[&str])]) -> DhtRecord {
+        DhtRecord {
             records: records
                 .iter()
                 .map(|(peer_id, addresses)| Record {
@@ -580,7 +581,7 @@ mod tests {
                     creation_time: None,
                 })
                 .collect(),
-            outcome: Outcome::Found,
+            status: RecordStatus::Found,
         }
     }
 

@@ -13,7 +13,7 @@ use self::schedule::Schedule;
 use crate::{
     chain::{Chain, Validator, ValidatorSet},
     network::Network,
-    record::Outcome,
+    record::RecordStatus,
 };
 
 /// The longest the session goes unread. Half the check interval keeps a change of the set from
@@ -77,7 +77,7 @@ async fn check_task(
     network: Network,
     validator: Validator,
     ss58_prefix: u16,
-) -> anyhow::Result<Outcome> {
+) -> anyhow::Result<RecordStatus> {
     check::run(network, validator).await
 }
 
