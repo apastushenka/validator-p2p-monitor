@@ -7,12 +7,9 @@ mod schedule;
 
 use std::{cmp, pin::pin, sync::Mutex, time::Duration};
 
-use futures::{Stream, StreamExt, stream};
+use futures::{Stream, StreamExt};
 use prometheus_client::registry::Registry;
-use tokio::{
-    sync::watch,
-    time::{self, Instant, Interval, MissedTickBehavior},
-};
+use tokio::{sync::watch, time::Instant};
 use tokio_util::task::JoinMap;
 
 use self::{
@@ -41,10 +38,7 @@ pub async fn run(
     let ValidatorSet { session, validators } = validator_set;
     let report_tx = watch::Sender::new(Report::new(chain.ss58_prefix(), &validators));
 
-    let session_poll = cmp::min(interval / 2, MAX_SESSION_POLL);
-    // Polled alongside the checks, so that trouble with the RPC holds up only the next update of
-    // the set, not the checks.
-    let mut validator_set_updates = pin!(watch_validator_set(&chain, session, session_poll));
+    let mut validator_set_updates = pin!(validator_set_updates(&chain, session, interval));
 
     let mut schedule = Schedule::new(validators, interval);
     let mut checks = JoinMap::new();
@@ -101,6 +95,31 @@ pub async fn run(
     }
 }
 
+/// The validator set of each new session. A failed read is only logged: the checks need the DHT
+/// rather than the RPC, so trouble with the RPC holds up only the next update of the set.
+fn validator_set_updates(
+    chain: &Chain,
+    session: u32,
+    interval: Duration,
+) -> impl Stream<Item = ValidatorSet> + '_ {
+    let period = cmp::min(interval / 2, MAX_SESSION_POLL);
+
+    chain
+        .watch_validator_set(session, period)
+        .filter_map(|read| async move {
+            match read {
+                Ok(validator_set) => Some(validator_set),
+                Err(err) => {
+                    tracing::warn!(
+                        "{}; the validator set stays as it was",
+                        crate::message(&err)
+                    );
+                    None
+                }
+            }
+        })
+}
+
 #[tracing::instrument(
     name = "validator",
     skip_all,
@@ -121,50 +140,4 @@ async fn check_task(
         .observe(start.elapsed().as_secs_f64());
 
     Ok(check)
-}
-
-/// The validators of each session after `session`, from a read of the session index every
-/// `period`.
-fn watch_validator_set(
-    chain: &Chain,
-    session: u32,
-    period: Duration,
-) -> impl Stream<Item = ValidatorSet> + '_ {
-    let mut ticks = time::interval_at(Instant::now() + period, period);
-    ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
-
-    stream::unfold((ticks, session), move |(mut ticks, session)| async move {
-        let validator_set = next_validator_set(chain, &mut ticks, session).await;
-        let session = validator_set.session;
-
-        Some((validator_set, (ticks, session)))
-    })
-}
-
-/// Reads the session at each tick until one other than `known` begins. A failed read is only
-/// logged, as the checks need the DHT rather than the RPC, and the next tick retries.
-async fn next_validator_set(chain: &Chain, ticks: &mut Interval, known: u32) -> ValidatorSet {
-    loop {
-        ticks.tick().await;
-        match read_new_validator_set(chain, known).await {
-            Ok(Some(validator_set)) => return validator_set,
-            Ok(None) => {}
-            Err(err) => tracing::warn!(
-                "{}; the validator set stays as it was",
-                crate::message(&err)
-            ),
-        }
-    }
-}
-
-/// The validators of the current session, unless it is still `known`.
-async fn read_new_validator_set(chain: &Chain, known: u32) -> anyhow::Result<Option<ValidatorSet>> {
-    let session = chain.current_session().await?;
-
-    if session != known {
-        let validator_set = chain.current_validator_set().await?;
-        Ok(Some(validator_set))
-    } else {
-        Ok(None)
-    }
 }

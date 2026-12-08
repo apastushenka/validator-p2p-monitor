@@ -3,12 +3,14 @@
 use std::time::Duration;
 
 use anyhow::{Context, anyhow, ensure};
+use futures::{Stream, stream};
 use subxt::{
     OnlineClient, OnlineClientAtBlock, SubstrateConfig,
     ext::scale_decode::DecodeAsType,
     rpcs::{RpcClient, client::ReconnectingRpcClient, utils::validate_url_is_secure},
     storage::{Address, DynamicAddress},
 };
+use tokio::time::{self, Instant, Interval, MissedTickBehavior};
 
 use crate::account::Account;
 
@@ -62,12 +64,29 @@ impl Chain {
         self.ss58_prefix
     }
 
-    pub async fn current_session(&self) -> anyhow::Result<u32> {
-        with_deadline(read_session(&self.client)).await
-    }
-
     pub async fn current_validator_set(&self) -> anyhow::Result<ValidatorSet> {
         with_deadline(read_validator_set(&self.client)).await
+    }
+
+    /// The validators of each session after `session`, from a read of the session index every
+    /// `period`. A failed read comes as an error, and the next tick retries it.
+    pub fn watch_validator_set(
+        &self,
+        session: u32,
+        period: Duration,
+    ) -> impl Stream<Item = anyhow::Result<ValidatorSet>> + '_ {
+        let mut ticks = time::interval_at(Instant::now() + period, period);
+        ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
+        stream::unfold((ticks, session), move |(mut ticks, session)| async move {
+            let read = next_validator_set(&self.client, &mut ticks, session).await;
+            let session = match &read {
+                Ok(validator_set) => validator_set.session,
+                Err(_) => session,
+            };
+
+            Some((read, (ticks, session)))
+        })
     }
 }
 
@@ -123,6 +142,21 @@ async fn read_validator_set(
     );
 
     Ok(ValidatorSet { session, validators })
+}
+
+/// Reads the session at each tick until one other than `known_session` begins or a read fails.
+async fn next_validator_set(
+    client: &OnlineClient<SubstrateConfig>,
+    ticks: &mut Interval,
+    known_session: u32,
+) -> anyhow::Result<ValidatorSet> {
+    loop {
+        ticks.tick().await;
+        let session = with_deadline(read_session(client)).await?;
+        if session != known_session {
+            return with_deadline(read_validator_set(client)).await;
+        }
+    }
 }
 
 /// Match the accounts from `Session::Validators` with the keys from `AuthorityDiscovery::Keys`.
