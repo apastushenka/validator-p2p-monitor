@@ -1,3 +1,7 @@
+global:
+  # Repeated as timeInterval in Grafana's data source, from which Grafana derives $__rate_interval.
+  scrape_interval: 1m
+
 scrape_configs:
   - job_name: validator-p2p-monitor
     static_configs:
