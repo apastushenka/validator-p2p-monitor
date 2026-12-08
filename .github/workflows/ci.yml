@@ -32,7 +32,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # Unstable rustfmt options in rustfmt.toml; stable ignores them silently.
+      # Unstable rustfmt options in rustfmt.toml; stable ignores them silently. The action's
+      # directory override outranks rust-toolchain.toml.
       # A third-party action, so it is pinned to a commit, here and below.
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
@@ -52,10 +53,9 @@ jobs:
         with:
           persist-credentials: false
 
+      # Without a toolchain input, the action installs the one in rust-toolchain.toml.
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
-          toolchain: stable
-          components: clippy
           # Only main saves the cache: a PR's cache is visible to that PR alone,
           # and a copy per PR fills the repository's cache limit.
           cache-save-if: ${{ github.ref == 'refs/heads/main' }}

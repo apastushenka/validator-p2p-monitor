@@ -1,0 +1,5 @@
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+# No rustfmt: formatting runs on nightly for the unstable options in rustfmt.toml.
+components = ["clippy"]
