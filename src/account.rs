@@ -5,7 +5,7 @@ use blake2::{Blake2b512, Digest};
 use subxt::utils::eth::AccountId20;
 
 /// An account of the chain: 20 bytes on a chain with Ethereum-style accounts, 32 on the others.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Account {
     Id20([u8; 20]),
     Id32([u8; 32]),

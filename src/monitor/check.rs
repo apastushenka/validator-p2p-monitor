@@ -11,7 +11,14 @@ use crate::{
     record::{DhtRecord, Published, RecordStatus},
 };
 
-pub async fn run(network: Network, validator: Validator) -> anyhow::Result<RecordStatus> {
+#[derive(Debug)]
+pub struct Check {
+    pub record: RecordStatus,
+    pub ipv4: Reachability,
+    pub ipv6: Reachability,
+}
+
+pub async fn run(network: Network, validator: Validator) -> anyhow::Result<Check> {
     let lookup = network
         .find_record(validator.authority_discovery_key)
         .await?;
@@ -32,7 +39,11 @@ pub async fn run(network: Network, validator: Validator) -> anyhow::Result<Recor
         "checked",
     );
 
-    Ok(dht_record.status())
+    Ok(Check {
+        record: dht_record.status(),
+        ipv4,
+        ipv6,
+    })
 }
 
 async fn reachability(network: &Network, published: Published) -> anyhow::Result<Reachability> {

@@ -7,8 +7,9 @@ use libp2p::{
     PeerId,
     multiaddr::{Multiaddr, Protocol},
 };
+use prometheus_client::encoding::EncodeLabelValue;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EncodeLabelValue)]
 pub enum Family {
     Ipv4,
     Ipv6,
