@@ -1,6 +1,6 @@
 version: 2
 updates:
-  # Only the actions in .github/workflows and the base images. Cargo updates come as
+  # Only the actions in .github/workflows and the images. Cargo updates come as
   # deliberate PRs, and security fixes through Dependabot security updates.
   - package-ecosystem: github-actions
     directory: /
@@ -18,3 +18,8 @@ updates:
     # The build image moves by hand, with rust-toolchain.toml.
     ignore:
       - dependency-name: rust
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: monthly
