@@ -254,26 +254,9 @@
         {
           "id": 8,
           "type": "timeseries",
-          "title": "Failed dials",
-          "description": "The share of the monitor's dials that connected at none of the peer's addresses. A dial whose addresses are all in backoff counts as failed.",
-          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 34 },
-          "datasource": { "type": "prometheus", "uid": "${datasource}" },
-          "targets": [
-            {
-              "refId": "A",
-              "expr": "1 - sum(rate(libp2p_swarm_connections_established_total{role=\"Dialer\"}[$__rate_interval])) / sum(rate(libp2p_swarm_dial_attempt_total[$__rate_interval]))",
-              "legendFormat": "failed dials"
-            }
-          ],
-          "options": { "legend": { "showLegend": false } },
-          "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1, "custom": { "showPoints": "never" } } }
-        },
-        {
-          "id": 9,
-          "type": "timeseries",
           "title": "Addresses in dial backoff",
           "description": "Addresses that the monitor does not dial again for one check interval after a failed dial.",
-          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 34 },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 34 },
           "datasource": { "type": "prometheus", "uid": "${datasource}" },
           "targets": [
             { "refId": "A", "expr": "validator_p2p_dial_backoff_addresses", "legendFormat": "addresses" }
@@ -282,11 +265,11 @@
           "fieldConfig": { "defaults": { "min": 0, "custom": { "showPoints": "never" } } }
         },
         {
-          "id": 10,
+          "id": 9,
           "type": "timeseries",
           "title": "Traffic",
           "description": "Bytes per second over the monitor's libp2p connections. The RPC connection to the chain is not counted.",
-          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 42 },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 34 },
           "datasource": { "type": "prometheus", "uid": "${datasource}" },
           "targets": [
             {
