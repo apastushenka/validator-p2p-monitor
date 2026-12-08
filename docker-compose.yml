@@ -1,0 +1,31 @@
+services:
+  monitor:
+    build: .
+    # The checks dial validators over IPv6 too, and Docker's default bridge network has none.
+    network_mode: host
+    command: >-
+      --rpc ${RPC:?set RPC in .env}
+      --bootnodes ${BOOTNODES:?set BOOTNODES in .env}
+      ${NODE_KEY:+--node-key ${NODE_KEY}}
+    restart: unless-stopped
+    logging:
+      driver: local
+
+  prometheus:
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    profiles: [monitoring]
+    # The monitor serves its metrics on the host's loopback.
+    network_mode: host
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.listen-address=127.0.0.1:9090
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    restart: unless-stopped
+    logging:
+      driver: local
+
+volumes:
+  prometheus-data:
