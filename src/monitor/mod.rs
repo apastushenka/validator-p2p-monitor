@@ -11,7 +11,10 @@ use prometheus_client::registry::Registry;
 use tokio::time::{self, Instant, Interval, MissedTickBehavior};
 use tokio_util::task::JoinMap;
 
-use self::{metrics::Metrics, schedule::Schedule};
+use self::{
+    metrics::{CheckLabels, Metrics},
+    schedule::Schedule,
+};
 use crate::{
     chain::{Chain, Validator, ValidatorSet},
     network::Network,
@@ -100,6 +103,7 @@ async fn check_task(
 
     metrics
         .check_duration
+        .get_or_create(&CheckLabels { record: status })
         .observe(start.elapsed().as_secs_f64());
 
     Ok(status)

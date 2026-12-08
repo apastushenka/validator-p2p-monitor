@@ -10,6 +10,7 @@ use anyhow::{Context, bail, ensure};
 use itertools::Itertools;
 use libp2p::{Multiaddr, PeerId, identity::PublicKey};
 use parity_scale_codec::Decode;
+use prometheus_client::encoding::EncodeLabelValue;
 use prost::Message;
 
 use crate::{
@@ -88,7 +89,7 @@ impl DhtRecord {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, derive_more::Display)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, derive_more::Display, EncodeLabelValue)]
 #[display(rename_all = "snake_case")]
 pub enum RecordStatus {
     /// A version passed verification, even if the lookup then ran out of time.
