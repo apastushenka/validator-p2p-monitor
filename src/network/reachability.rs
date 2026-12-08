@@ -1,8 +1,12 @@
+use prometheus_client::encoding::EncodeLabelValue;
+
 use super::backoff::BackoffReason;
 
 /// Whether a node takes connections, or how far a dial to it got. Several addresses take the
 /// greatest value among them, so the order of the variants matters.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, derive_more::Display)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, derive_more::Display, EncodeLabelValue,
+)]
 #[display(rename_all = "snake_case")]
 pub enum Reachability {
     /// No valid record, or no TCP address in it to dial.

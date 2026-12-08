@@ -2,23 +2,28 @@
 
 mod check;
 mod metrics;
+mod report;
 mod schedule;
 
 use std::{cmp, pin::pin, sync::Mutex, time::Duration};
 
 use futures::{Stream, StreamExt, stream};
 use prometheus_client::registry::Registry;
-use tokio::time::{self, Instant, Interval, MissedTickBehavior};
+use tokio::{
+    sync::watch,
+    time::{self, Instant, Interval, MissedTickBehavior},
+};
 use tokio_util::task::JoinMap;
 
 use self::{
+    check::Check,
     metrics::{CheckLabels, Metrics},
+    report::Report,
     schedule::Schedule,
 };
 use crate::{
     chain::{Chain, Validator, ValidatorSet},
     network::Network,
-    record::RecordStatus,
 };
 
 /// The longest the session goes unread. Half the check interval keeps a change of the set from
@@ -34,6 +39,8 @@ pub async fn run(
     registry: &Mutex<Registry>,
 ) -> anyhow::Result<()> {
     let ValidatorSet { session, validators } = validator_set;
+    let report_tx = watch::Sender::new(Report::new(chain.ss58_prefix(), &validators));
+
     let session_poll = cmp::min(interval / 2, MAX_SESSION_POLL);
     // Polled alongside the checks, so that trouble with the RPC holds up only the next update of
     // the set, not the checks.
@@ -46,7 +53,10 @@ pub async fn run(
         let mut registry = registry
             .lock()
             .expect("nothing panics while the registry is locked");
-        Metrics::new(registry.sub_registry_with_prefix(crate::METRICS_PREFIX))
+        Metrics::new(
+            registry.sub_registry_with_prefix(crate::METRICS_PREFIX),
+            report_tx.subscribe(),
+        )
     };
 
     loop {
@@ -71,10 +81,14 @@ pub async fn run(
                     );
                 }
             }
-            Some((_, finished)) = checks.join_next() => {
-                finished??;
+            Some((account, finished)) = checks.join_next() => {
+                let check = finished??;
+
+                report_tx.send_modify(|report| report.set_check(account, check));
             }
             Some(validator_set) = validator_set_updates.next() => {
+                report_tx.send_modify(|report| report.update(&validator_set.validators));
+
                 let (added, removed) = schedule.update(validator_set.validators);
                 tracing::info!(
                     session = validator_set.session,
@@ -97,16 +111,16 @@ async fn check_task(
     validator: Validator,
     ss58_prefix: u16,
     metrics: Metrics,
-) -> anyhow::Result<RecordStatus> {
+) -> anyhow::Result<Check> {
     let start = Instant::now();
-    let status = check::run(network, validator).await?;
+    let check = check::run(network, validator).await?;
 
     metrics
         .check_duration
-        .get_or_create(&CheckLabels { record: status })
+        .get_or_create(&CheckLabels { record: check.record })
         .observe(start.elapsed().as_secs_f64());
 
-    Ok(status)
+    Ok(check)
 }
 
 /// The validators of each session after `session`, from a read of the session index every
