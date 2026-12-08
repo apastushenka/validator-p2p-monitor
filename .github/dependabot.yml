@@ -1,7 +1,7 @@
 version: 2
 updates:
-  # Only the actions in .github/workflows. Cargo updates come as deliberate PRs,
-  # and security fixes through Dependabot security updates.
+  # Only the actions in .github/workflows and the base images. Cargo updates come as
+  # deliberate PRs, and security fixes through Dependabot security updates.
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -10,3 +10,11 @@ updates:
     groups:
       actions-minor:
         update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    # The build image moves by hand, with rust-toolchain.toml.
+    ignore:
+      - dependency-name: rust
