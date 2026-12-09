@@ -113,8 +113,8 @@ impl Collector for Backoff {
 
 #[derive(Clone, Copy, Debug, PartialEq, derive_more::Display)]
 pub enum BackoffReason {
-    #[display("timeout")]
-    Timeout,
+    #[display("connection timeout")]
+    ConnectionTimeout,
     #[display("connection refused")]
     ConnectionRefused,
     #[display("host unreachable")]
@@ -125,7 +125,7 @@ impl BackoffReason {
     /// `None` for failures on this machine's side, such as a missing route.
     pub fn from_error(error: &ConnectError) -> Option<Self> {
         match error {
-            TransportTimeoutError::Timeout => Some(Self::Timeout),
+            TransportTimeoutError::Timeout => Some(Self::ConnectionTimeout),
             TransportTimeoutError::Other(error) => match error.kind() {
                 io::ErrorKind::ConnectionRefused => Some(Self::ConnectionRefused),
                 io::ErrorKind::HostUnreachable => Some(Self::HostUnreachable),
@@ -203,10 +203,16 @@ mod tests {
         let backoff = Backoff::new(DURATION, HashSet::new(), &mut Registry::default());
         let address = multiaddr(ADDRESS);
         backoff.on_dial_result(&address, &timed_out());
-        assert_eq!(backoff.backed_off(&address), Some(BackoffReason::Timeout));
+        assert_eq!(
+            backoff.backed_off(&address),
+            Some(BackoffReason::ConnectionTimeout)
+        );
 
         tokio::time::advance(DURATION - Duration::from_secs(1)).await;
-        assert_eq!(backoff.backed_off(&address), Some(BackoffReason::Timeout));
+        assert_eq!(
+            backoff.backed_off(&address),
+            Some(BackoffReason::ConnectionTimeout)
+        );
 
         tokio::time::advance(Duration::from_secs(1)).await;
         assert_eq!(backoff.backed_off(&address), None);
@@ -235,7 +241,7 @@ mod tests {
     fn only_failures_of_the_remote_side_count() {
         assert_eq!(
             BackoffReason::from_error(&TransportTimeoutError::Timeout),
-            Some(BackoffReason::Timeout)
+            Some(BackoffReason::ConnectionTimeout)
         );
         assert_eq!(
             BackoffReason::from_error(&io_error(io::ErrorKind::ConnectionRefused)),
