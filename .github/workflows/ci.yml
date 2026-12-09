@@ -86,7 +86,9 @@ jobs:
   publish:
     name: Publish
     needs: [fmt, check, deny]
-    if: github.ref == 'refs/heads/main'
+    # A re-run keeps its original commit, which may no longer be the head of main.
+    # Run the workflow by hand instead: that takes the current head.
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
