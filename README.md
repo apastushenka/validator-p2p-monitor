@@ -1,0 +1,86 @@
+# validator-p2p-monitor
+
+Checks that the validators of a Substrate chain take p2p connections at the addresses they
+publish through authority discovery, and exports the results as Prometheus metrics.
+
+## How it works
+
+Over the chain's RPC, the monitor reads the current validator set from `Session::Validators` and
+the validators' authority discovery keys from `AuthorityDiscovery::Keys`. Through the bootnodes, it
+joins the chain's DHT, where the validators publish their addresses. Each validator is checked
+once per interval, 10 minutes by default, with the checks spread evenly across the interval.
+A check:
+
+- looks up the validator's authority discovery record in the DHT and verifies its signatures;
+- dials the public TCP and WebSocket addresses in the record until a connection comes up, and
+  closes it at once;
+- takes the best state among the addresses of each IP family.
+
+The states, best first:
+
+- `Reachable`: a connection came up.
+- `Unknown`: the dial ended before it could tell anything about the node, for example when the
+  monitor's host has no IPv6.
+- `WrongPeerId`: a node answered, but with a peer id other than the record's.
+- `HandshakeFailed`: TCP connected, but the TLS, WebSocket, Noise or Yamux handshake failed.
+- `ConnectionRefused`: nothing listened on the port, or a firewall rejected the connection.
+- `ConnectionTimeout`: nothing answered within 10 seconds, for example when a firewall drops the
+  connection.
+- `HostUnreachable`: a router on the way reported the host unreachable, or a firewall prohibited
+  the connection over IPv4.
+- `OnlyPrivateAddresses`: all TCP addresses of the family in the record have non-global IPs, such
+  as 10.0.0.1 or 127.0.0.1.
+- `NoPublishedAddresses`: no valid record, or no TCP address of the family in it.
+
+A validator that publishes only IPv4 addresses is `NoPublishedAddresses` over IPv6.
+
+The checks only dial out and need no open ports. The monitor's HTTP server with `/health` and
+`/health/readiness` listens on port 8080 on all interfaces by default, and only on 127.0.0.1
+under Compose.
+
+## Usage
+
+[.env.example](.env.example) describes the settings and is set up for Paseo. With Docker Compose:
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
+
+With `--profile monitoring`, Compose also starts Prometheus and Grafana with a dashboard:
+
+```bash
+docker compose --profile monitoring up -d --build
+```
+
+Grafana listens on 127.0.0.1:3000 by default. Log in as admin with the password from
+`GRAFANA_ADMIN_PASSWORD`, which defaults to admin.
+
+Without Docker:
+
+```bash
+cargo run --release -- --rpc <URL> --bootnodes <ADDR>...
+```
+
+`--help` describes the other flags.
+
+## Metrics
+
+The metrics are at http://127.0.0.1:8615/metrics by default:
+
+- `validator_p2p_validators`: the number of validators in the current set, including those not
+  checked yet.
+- `validator_p2p_reachability`: the state of each validator's last check, labeled by `account`,
+  `family` (`Ipv4` or `Ipv6`) and `state`; the value is always 1.
+- `validator_p2p_check_duration_seconds`: a histogram of how long a check took, with the status
+  of the validator's record in the `record` label (`Found`, `Invalid`, `NotFound` or `Timeout`).
+- `validator_p2p_dial_backoff_addresses`: addresses that recently failed to answer and are not
+  dialed.
+- `validator_p2p_dial_filter_skipped_total`: dials skipped before they reach the network, with the
+  reason in the `reason` label (`NotGlobal` or `Backoff`).
+- `libp2p_*`: libp2p's own metrics of traffic, connections, Kademlia and identify.
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
+[MIT license](LICENSE-MIT), at your option.
