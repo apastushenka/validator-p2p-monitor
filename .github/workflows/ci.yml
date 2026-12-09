@@ -111,6 +111,13 @@ jobs:
           tags: |
             type=ref,event=branch
             type=sha
+          # GitHub recognizes only the Apache-2.0 one of the two license files.
+          labels: org.opencontainers.image.licenses=MIT OR Apache-2.0
+          annotations: org.opencontainers.image.licenses=MIT OR Apache-2.0
+        env:
+          # The provenance attestation makes the image an index, and GHCR reads the description
+          # from the index's annotations.
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: index
 
       # No checkout: BuildKit fetches the commit that triggered the run.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -118,3 +125,4 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
