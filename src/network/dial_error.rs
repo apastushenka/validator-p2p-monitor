@@ -15,7 +15,7 @@ use super::{Reachability, backoff::BackoffReason, dial_filter};
 /// A transport's error with its reachability. It is classified in `transport()`, before boxing
 /// hides the error's type.
 #[derive(Debug, thiserror::Error)]
-#[error("{reachability}: {source}")]
+#[error("{reachability:?}: {source}")]
 pub struct Error {
     reachability: Reachability,
     source: Box<dyn error::Error + Send + Sync>,
@@ -44,13 +44,13 @@ impl DialFailure for DialError {
                 .iter()
                 .map(|(_, error)| transport_error_reachability(error))
                 .max()
-                .unwrap_or(Reachability::NotChecked),
+                .unwrap_or(Reachability::Unknown),
             Self::WrongPeerId { .. } => Reachability::WrongPeerId,
             Self::LocalPeerId { .. }
             | Self::NoAddresses
             | Self::DialPeerConditionFalse(_)
             | Self::Aborted
-            | Self::Denied { .. } => Reachability::NotChecked,
+            | Self::Denied { .. } => Reachability::Unknown,
         }
     }
 }
@@ -60,7 +60,7 @@ impl<E: DialFailure> DialFailure for TransportTimeoutError<E> {
         match self {
             // TCP connect has its own, shorter timeout, so the overall one fires only on a
             // stalled handshake or on an address the swarm never got to dial.
-            Self::Timeout | Self::TimerError(_) => Reachability::NotChecked,
+            Self::Timeout | Self::TimerError(_) => Reachability::Unknown,
             Self::Other(error) => error.reachability(),
         }
     }
@@ -71,7 +71,7 @@ impl DialFailure for dial_filter::Error {
         match self {
             Self::Connect(error) => match BackoffReason::from_error(error) {
                 Some(reason) => reason.into(),
-                None => Reachability::NotChecked,
+                None => Reachability::Unknown,
             },
             Self::BackedOff(reason) => (*reason).into(),
         }
@@ -86,10 +86,10 @@ impl<E: DialFailure> DialFailure for dns::Error<E> {
                 .iter()
                 .map(DialFailure::reachability)
                 .max()
-                .unwrap_or(Reachability::NotChecked),
+                .unwrap_or(Reachability::Unknown),
             // MultiaddrNotSupported is either a private IP or an address TCP cannot dial.
             Self::ResolveError(_) | Self::MultiaddrNotSupported(_) | Self::TooManyLookups => {
-                Reachability::NotChecked
+                Reachability::Unknown
             }
         }
     }
@@ -123,13 +123,13 @@ impl<T: DialFailure, U> DialFailure for Either<T, U> {
 /// `transport()` boxes our error into an `io::Error`.
 fn transport_error_reachability(error: &TransportError<io::Error>) -> Reachability {
     let TransportError::Other(error) = error else {
-        return Reachability::NotChecked;
+        return Reachability::Unknown;
     };
 
     error
         .get_ref()
         .and_then(|error| error.downcast_ref::<Error>())
-        .map_or(Reachability::NotChecked, |error| error.reachability)
+        .map_or(Reachability::Unknown, |error| error.reachability)
 }
 
 #[cfg(test)]
@@ -171,15 +171,15 @@ mod tests {
     fn tcp_failures_take_the_reason_of_the_backoff() {
         assert_eq!(
             connect_error(io::ErrorKind::HostUnreachable).reachability(),
-            Reachability::NoRoute
+            Reachability::HostUnreachable
         );
         assert_eq!(
-            dial_filter::Error::BackedOff(BackoffReason::Timeout).reachability(),
-            Reachability::NoAnswer
+            dial_filter::Error::BackedOff(BackoffReason::ConnectionTimeout).reachability(),
+            Reachability::ConnectionTimeout
         );
         assert_eq!(
             connect_error(io::ErrorKind::NetworkUnreachable).reachability(),
-            Reachability::NotChecked
+            Reachability::Unknown
         );
     }
 
@@ -188,16 +188,15 @@ mod tests {
         let refused = || dns::Error::Transport(connect_error(io::ErrorKind::ConnectionRefused));
         let timed_out =
             || dns::Error::Transport(dial_filter::Error::Connect(TransportTimeoutError::Timeout));
-        let not_checked =
-            || dns::Error::Transport(connect_error(io::ErrorKind::NetworkUnreachable));
+        let unknown = || dns::Error::Transport(connect_error(io::ErrorKind::NetworkUnreachable));
 
         assert_eq!(
             dns::Error::Dial(vec![refused(), timed_out()]).reachability(),
-            Reachability::Refused
+            Reachability::ConnectionRefused
         );
         assert_eq!(
-            dns::Error::Dial(vec![refused(), not_checked()]).reachability(),
-            Reachability::NotChecked
+            dns::Error::Dial(vec![refused(), unknown()]).reachability(),
+            Reachability::Unknown
         );
     }
 
@@ -210,7 +209,7 @@ mod tests {
         let refused = websocket::error::Error::Transport(dns::Error::Transport(connect_error(
             io::ErrorKind::ConnectionRefused,
         )));
-        assert_eq!(refused.reachability(), Reachability::Refused);
+        assert_eq!(refused.reachability(), Reachability::ConnectionRefused);
     }
 
     #[test]
@@ -221,17 +220,21 @@ mod tests {
 
         let refused: Either<_, io::Error> =
             Either::Left(connect_error(io::ErrorKind::ConnectionRefused));
-        assert_eq!(refused.reachability(), Reachability::Refused);
+        assert_eq!(refused.reachability(), Reachability::ConnectionRefused);
     }
 
     #[test]
     fn dial_comes_to_the_greatest_reachability_of_its_addresses() {
         let refused = || transport_error(connect_error(io::ErrorKind::ConnectionRefused));
-        let backed_off = || transport_error(dial_filter::Error::BackedOff(BackoffReason::Timeout));
+        let backed_off = || {
+            transport_error(dial_filter::Error::BackedOff(
+                BackoffReason::ConnectionTimeout,
+            ))
+        };
 
         assert_eq!(
             DialError::Transport(vec![backed_off(), refused()]).reachability(),
-            Reachability::Refused
+            Reachability::ConnectionRefused
         );
         assert_eq!(
             DialError::Transport(vec![
@@ -242,19 +245,19 @@ mod tests {
                 ),
             ])
             .reachability(),
-            Reachability::NotChecked
+            Reachability::Unknown
         );
     }
 
     #[test]
-    fn dial_timeout_is_not_checked() {
+    fn dial_timeout_is_unknown() {
         assert_eq!(
             TransportTimeoutError::<dial_filter::Error>::Timeout.reachability(),
-            Reachability::NotChecked
+            Reachability::Unknown
         );
     }
 
-    /// If `transport()` wraps our error in anything, every probe turns `not_checked`, and this test
+    /// If `transport()` wraps our error in anything, every probe turns `Unknown`, and this test
     /// fails. Nothing is dialed: the filter refuses the backed-off address.
     #[tokio::test]
     async fn transport_error_carries_its_reachability() {
@@ -276,6 +279,6 @@ mod tests {
         };
 
         let error = DialError::Transport(vec![(address, TransportError::Other(error))]);
-        assert_eq!(error.reachability(), Reachability::Refused);
+        assert_eq!(error.reachability(), Reachability::ConnectionRefused);
     }
 }

@@ -26,7 +26,7 @@ const SIGNING_CONTEXT: &[u8] = b"substrate";
 pub enum Published {
     /// Grouped by peer: after a node key change, records without a creation time name both peers.
     Dialable(HashMap<PeerId, Vec<Multiaddr>>),
-    OnlyPrivate,
+    OnlyPrivateAddresses,
     Nothing,
 }
 
@@ -82,15 +82,14 @@ impl DhtRecord {
         if !dialable.is_empty() {
             Published::Dialable(dialable)
         } else if private {
-            Published::OnlyPrivate
+            Published::OnlyPrivateAddresses
         } else {
             Published::Nothing
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, derive_more::Display, EncodeLabelValue)]
-#[display(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, EncodeLabelValue)]
 pub enum RecordStatus {
     /// A version passed verification, even if the lookup then ran out of time.
     Found,
@@ -624,7 +623,7 @@ mod tests {
     }
 
     #[test]
-    fn family_of_private_addresses_is_only_private() {
+    fn family_of_private_addresses_is_only_private_addresses() {
         let peer = PeerId::random();
         let records = records(&[(
             peer,
@@ -639,7 +638,10 @@ mod tests {
             records.addresses(Family::Ipv4),
             dialable(&[(peer, &["/ip4/8.8.8.8/tcp/30333"])])
         );
-        assert_eq!(records.addresses(Family::Ipv6), Published::OnlyPrivate);
+        assert_eq!(
+            records.addresses(Family::Ipv6),
+            Published::OnlyPrivateAddresses
+        );
     }
 
     #[test]

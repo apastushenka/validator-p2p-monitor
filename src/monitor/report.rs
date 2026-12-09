@@ -72,7 +72,7 @@ mod tests {
         Check {
             record: RecordStatus::Found,
             ipv4: Reachability::Reachable,
-            ipv6: Reachability::NotPublished,
+            ipv6: Reachability::NoPublishedAddresses,
         }
     }
 

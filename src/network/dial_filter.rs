@@ -194,7 +194,7 @@ mod tests {
         assert!(matches!(
             transport.dial(address, opts),
             Err(TransportError::Other(Error::BackedOff(
-                BackoffReason::Timeout
+                BackoffReason::ConnectionTimeout
             )))
         ));
     }

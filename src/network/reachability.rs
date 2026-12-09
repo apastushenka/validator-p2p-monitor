@@ -2,43 +2,41 @@ use prometheus_client::encoding::EncodeLabelValue;
 
 use super::backoff::BackoffReason;
 
-/// Whether a node takes connections, or how far a dial to it got. Several addresses take the
-/// greatest value among them, so the order of the variants matters.
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, derive_more::Display, EncodeLabelValue,
-)]
-#[display(rename_all = "snake_case")]
+/// Whether a node takes connections, how far a dial to it got, or why it was not dialed. Several
+/// addresses take the greatest value among them, so the order of the variants matters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, EncodeLabelValue)]
 pub enum Reachability {
     /// No valid record, or no TCP address in it to dial.
-    NotPublished,
-    /// The record has addresses to dial, but only private ones.
-    OnlyPrivate,
-    /// A router on the way reported the host unreachable.
-    NoRoute,
-    /// The port did not answer in time.
-    NoAnswer,
+    NoPublishedAddresses,
+    /// The record has TCP addresses, but only non-global IPs, such as 10.0.0.1 or 127.0.0.1.
+    OnlyPrivateAddresses,
+    /// A router on the way reported the host unreachable or, over IPv4, a firewall rejected the
+    /// connection as prohibited.
+    HostUnreachable,
+    /// The port did not answer within the TCP connect timeout.
+    ConnectionTimeout,
     /// Nothing listens on the port, or a firewall rejects the connection.
-    Refused,
+    ConnectionRefused,
     /// TCP connected, but a handshake failed: TLS, WebSocket, noise or yamux.
     HandshakeFailed,
     /// A node answered, but with a peer id other than the record's.
     WrongPeerId,
     /// The dial ended before it could tell anything about the node.
-    NotChecked,
+    Unknown,
     /// A connection came up at some address.
     Reachable,
 }
 
 impl Reachability {
-    pub const MIN: Self = Self::NotPublished;
+    pub const MIN: Self = Self::NoPublishedAddresses;
 }
 
 impl From<BackoffReason> for Reachability {
     fn from(reason: BackoffReason) -> Self {
         match reason {
-            BackoffReason::Timeout => Self::NoAnswer,
-            BackoffReason::ConnectionRefused => Self::Refused,
-            BackoffReason::HostUnreachable => Self::NoRoute,
+            BackoffReason::ConnectionTimeout => Self::ConnectionTimeout,
+            BackoffReason::ConnectionRefused => Self::ConnectionRefused,
+            BackoffReason::HostUnreachable => Self::HostUnreachable,
         }
     }
 }

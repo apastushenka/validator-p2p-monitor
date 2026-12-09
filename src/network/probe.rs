@@ -46,7 +46,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unsupported_address_is_not_checked() {
+    async fn unsupported_address_is_unknown() {
         let network = network().await;
         let address: Multiaddr = "/ip4/8.8.8.8/udp/30333/quic-v1".parse().unwrap();
 
@@ -54,14 +54,14 @@ mod tests {
             .probe(PeerId::random(), vec![address])
             .await
             .unwrap();
-        assert_eq!(reachability, Reachability::NotChecked);
+        assert_eq!(reachability, Reachability::Unknown);
     }
 
     #[tokio::test]
-    async fn probe_without_addresses_is_not_checked() {
+    async fn probe_without_addresses_is_unknown() {
         let network = network().await;
 
         let reachability = network.probe(PeerId::random(), Vec::new()).await.unwrap();
-        assert_eq!(reachability, Reachability::NotChecked);
+        assert_eq!(reachability, Reachability::Unknown);
     }
 }

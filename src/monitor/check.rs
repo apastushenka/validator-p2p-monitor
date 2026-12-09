@@ -31,11 +31,11 @@ pub async fn run(network: Network, validator: Validator) -> anyhow::Result<Check
     )?;
 
     tracing::info!(
-        outcome = %dht_record.status(),
+        outcome = ?dht_record.status(),
         versions = lookup.versions.len(),
         peers_answered = lookup.peers_answered,
-        %ipv4,
-        %ipv6,
+        ?ipv4,
+        ?ipv6,
         "checked",
     );
 
@@ -49,8 +49,8 @@ pub async fn run(network: Network, validator: Validator) -> anyhow::Result<Check
 async fn reachability(network: &Network, published: Published) -> anyhow::Result<Reachability> {
     let peers = match published {
         Published::Dialable(peers) => peers,
-        Published::OnlyPrivate => return Ok(Reachability::OnlyPrivate),
-        Published::Nothing => return Ok(Reachability::NotPublished),
+        Published::OnlyPrivateAddresses => return Ok(Reachability::OnlyPrivateAddresses),
+        Published::Nothing => return Ok(Reachability::NoPublishedAddresses),
     };
 
     let mut best = Reachability::MIN;
