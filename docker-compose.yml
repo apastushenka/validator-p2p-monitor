@@ -6,7 +6,11 @@ services:
     command: >-
       --rpc ${RPC:?set RPC in .env}
       --bootnodes ${BOOTNODES:?set BOOTNODES in .env}
+      --http-address ${HTTP_ADDRESS:-127.0.0.1}
       ${NODE_KEY:+--node-key ${NODE_KEY}}
+      ${CHECK_INTERVAL_SECONDS:+--check-interval-seconds ${CHECK_INTERVAL_SECONDS}}
+    environment:
+      RUST_LOG: ${RUST_LOG:-}
     restart: unless-stopped
     logging:
       driver: local
