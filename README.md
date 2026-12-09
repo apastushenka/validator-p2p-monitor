@@ -8,8 +8,8 @@ publish through authority discovery, and exports the results as Prometheus metri
 Over the chain's RPC, the monitor reads the current validator set from `Session::Validators` and
 the validators' authority discovery keys from `AuthorityDiscovery::Keys`. Through the bootnodes, it
 joins the chain's DHT, where the validators publish their addresses. Each validator is checked
-once per interval, 10 minutes by default, with the checks spread evenly across the interval.
-A check:
+about once per interval, 10 minutes by default, with the checks spread evenly across the
+interval. A check:
 
 - looks up the validator's authority discovery record in the DHT and verifies its signatures;
 - dials the public TCP and WebSocket addresses in the record until a connection comes up, and
@@ -35,8 +35,8 @@ The states, best first:
 A validator that publishes only IPv4 addresses is `NoPublishedAddresses` over IPv6.
 
 The checks only dial out and need no open ports. The monitor's HTTP server with `/health` and
-`/health/readiness` listens on port 8080 on all interfaces by default, and only on 127.0.0.1
-under Compose.
+`/health/readiness` listens on port 8080 on all interfaces by default; under Compose the address
+comes from `HTTP_ADDRESS`, 127.0.0.1 by default.
 
 ## Usage
 
