@@ -1,5 +1,6 @@
 services:
   monitor:
+    image: ghcr.io/apastushenka/validator-p2p-monitor:main
     build: .
     # The checks dial validators over IPv6 too, and Docker's default bridge network has none.
     network_mode: host
