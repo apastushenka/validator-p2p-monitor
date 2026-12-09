@@ -24,19 +24,26 @@
       "id": 1,
       "type": "stat",
       "title": "Validators",
-      "description": "The validators that the monitor has checked, and the share of them that accepted a connection at one of their published addresses.",
+      "description": "The validators of the current set, how many of them the monitor has checked, and the share of the checked ones that accepted a connection at one of their published addresses.",
       "gridPos": { "h": 5, "w": 12, "x": 0, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
       "targets": [
         {
           "refId": "A",
+          "expr": "validator_p2p_validators",
+          "instant": true,
+          "range": false,
+          "legendFormat": "total"
+        },
+        {
+          "refId": "B",
           "expr": "count(count by (account) (validator_p2p_reachability))",
           "instant": true,
           "range": false,
           "legendFormat": "checked"
         },
         {
-          "refId": "B",
+          "refId": "C",
           "expr": "(count(count by (account) (validator_p2p_reachability{state=\"Reachable\"})) or vector(0)) / count(count by (account) (validator_p2p_reachability))",
           "instant": true,
           "range": false,
@@ -85,7 +92,7 @@
         },
         {
           "refId": "max",
-          "expr": "count(count by (account) (validator_p2p_reachability))",
+          "expr": "validator_p2p_validators",
           "instant": true,
           "range": false,
           "legendFormat": "max"

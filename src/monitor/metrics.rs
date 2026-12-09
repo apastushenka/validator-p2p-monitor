@@ -63,6 +63,15 @@ impl Collector for ReportCollector {
     fn encode(&self, mut encoder: DescriptorEncoder) -> Result<(), fmt::Error> {
         let report = self.0.borrow();
 
+        let validators = ConstGauge::new(report.validators.len());
+        let metric = encoder.encode_descriptor(
+            "validators",
+            "The validators of the current set, including those not checked yet.",
+            None,
+            validators.metric_type(),
+        )?;
+        validators.encode(metric)?;
+
         let mut reachability = encoder.encode_descriptor(
             "reachability",
             "The state of the last check of each validator in each IP family: whether it took \
