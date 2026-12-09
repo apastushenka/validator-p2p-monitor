@@ -13,13 +13,14 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # Runs on main aren't cancelled: a cancelled run saves no cache.
+  # Runs on main aren't cancelled: a cancelled run saves no cache. A later run waits for the
+  # current one, so the image's main tag never moves back to an older commit.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
 
-# The ruleset on main requires these checks by their names.
+# The ruleset on main requires the cargo checks by their names.
 jobs:
   fmt:
     name: "cargo fmt"
@@ -81,3 +82,39 @@ jobs:
           # Replaces the action's default of --all-features, so that one is repeated.
           arguments: --all-features --locked
           command: check bans licenses sources
+
+  publish:
+    name: "publish"
+    needs: [fmt, check, deny]
+    # A re-run keeps its original commit, which may no longer be the head of main.
+    # Run the workflow by hand instead: that takes the current head.
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=ref,event=branch
+            type=sha
+
+      # No checkout: BuildKit fetches the commit that triggered the run.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
