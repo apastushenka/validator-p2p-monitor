@@ -84,7 +84,7 @@ jobs:
           command: check bans licenses sources
 
   publish:
-    name: Publish
+    name: "publish"
     needs: [fmt, check, deny]
     # A re-run keeps its original commit, which may no longer be the head of main.
     # Run the workflow by hand instead: that takes the current head.
