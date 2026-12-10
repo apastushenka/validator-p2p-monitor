@@ -87,10 +87,15 @@ impl<E: DialFailure> DialFailure for dns::Error<E> {
                 .map(DialFailure::reachability)
                 .max()
                 .unwrap_or(Reachability::Unknown),
-            // MultiaddrNotSupported is either a private IP or an address TCP cannot dial.
-            Self::ResolveError(_) | Self::MultiaddrNotSupported(_) | Self::TooManyLookups => {
-                Reachability::Unknown
+            Self::ResolveError(error) => {
+                if error.is_no_records_found() && !error.is_nx_domain() {
+                    Reachability::NoPublishedAddresses
+                } else {
+                    Reachability::Unknown
+                }
             }
+            // MultiaddrNotSupported is either a private IP or an address TCP cannot dial.
+            Self::MultiaddrNotSupported(_) | Self::TooManyLookups => Reachability::Unknown,
         }
     }
 }
