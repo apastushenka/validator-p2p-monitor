@@ -27,7 +27,7 @@ The states, best first:
 - `ConnectionTimeout`: nothing answered within 10 seconds, for example when a firewall drops the
   connection.
 - `HostUnreachable`: a router on the way reported the host unreachable, or a firewall prohibited
-  the connection over IPv4.
+  the connection.
 - `OnlyPrivateAddresses`: all TCP addresses of the family in the record have non-global IPs, such
   as 10.0.0.1 or 127.0.0.1.
 - `NoPublishedAddresses`: no valid record, or no TCP address of the family in it.
