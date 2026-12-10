@@ -32,7 +32,8 @@ The states, best first:
   as 10.0.0.1 or 127.0.0.1.
 - `NoPublishedAddresses`: no valid record, or no TCP address of the family in it.
 
-A validator that publishes only IPv4 addresses is `NoPublishedAddresses` over IPv6.
+A validator that publishes only IPv4 addresses, or a DNS name that resolves only to IPv4, is
+`NoPublishedAddresses` over IPv6.
 
 The checks only dial out and need no open ports. The monitor's HTTP server with `/health` and
 `/health/readiness` listens on port 8080 on all interfaces by default; under Compose the address
