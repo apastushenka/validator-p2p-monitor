@@ -131,6 +131,8 @@ impl BackoffReason {
                 io::ErrorKind::HostUnreachable => Some(Self::HostUnreachable),
                 // Over IPv6, a firewall rejecting the connection as prohibited.
                 io::ErrorKind::PermissionDenied => Some(Self::HostUnreachable),
+                // The kernel gave up on the SYN before our timeout.
+                io::ErrorKind::TimedOut => Some(Self::ConnectionTimeout),
                 _ => None,
             },
             TransportTimeoutError::TimerError(_) => None,
@@ -256,6 +258,10 @@ mod tests {
         assert_eq!(
             BackoffReason::from_error(&io_error(io::ErrorKind::PermissionDenied)),
             Some(BackoffReason::HostUnreachable)
+        );
+        assert_eq!(
+            BackoffReason::from_error(&io_error(io::ErrorKind::TimedOut)),
+            Some(BackoffReason::ConnectionTimeout)
         );
         assert_eq!(
             BackoffReason::from_error(&io_error(io::ErrorKind::NetworkUnreachable)),
