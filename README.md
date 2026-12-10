@@ -44,14 +44,16 @@ comes from `HTTP_ADDRESS`, 127.0.0.1 by default.
 
 ```bash
 cp .env.example .env
-docker compose up -d --build
+docker compose up -d
 ```
 
 With `--profile monitoring`, Compose also starts Prometheus and Grafana with a dashboard:
 
 ```bash
-docker compose --profile monitoring up -d --build
+docker compose --profile monitoring up -d
 ```
+
+With `--build`, Compose builds the image from the checkout instead of pulling it.
 
 Grafana listens on 127.0.0.1:3000 by default. Log in as admin with the password from
 `GRAFANA_ADMIN_PASSWORD`, which defaults to admin.
