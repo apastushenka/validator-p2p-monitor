@@ -5,20 +5,6 @@
   "time": { "from": "now-24h", "to": "now" },
   "refresh": "1m",
   "graphTooltip": 1,
-  "templating": {
-    "list": [
-      { "name": "datasource", "label": "Data source", "type": "datasource", "query": "prometheus" },
-      {
-        "name": "family",
-        "type": "custom",
-        "query": "IPv4 : Ipv4,IPv6 : Ipv6",
-        "multi": true,
-        "includeAll": true,
-        "current": { "text": "All", "value": "$__all" },
-        "hide": 2
-      }
-    ]
-  },
   "panels": [
     {
       "id": 1,
@@ -26,7 +12,7 @@
       "title": "Validators",
       "description": "The validators of the current set, how many of them the monitor has checked, and the share of the checked ones that accepted a connection at one of their published addresses.",
       "gridPos": { "h": 5, "w": 12, "x": 0, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
           "refId": "A",
@@ -67,7 +53,7 @@
       "title": "Reachable validators",
       "description": "Validators that accepted a connection at one of their published addresses. A validator reachable over both IP families counts once in \"any\", so \"any\" is not the sum of IPv4 and IPv6.",
       "gridPos": { "h": 5, "w": 12, "x": 12, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
           "refId": "A",
@@ -107,16 +93,13 @@
     {
       "id": 3,
       "type": "timeseries",
-      "title": "Validators by state, ${family:text}",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
-      "repeat": "family",
-      "repeatDirection": "h",
-      "maxPerRow": 2,
-      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "title": "Validators by state, IPv4",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
           "refId": "A",
-          "expr": "count by (state) (validator_p2p_reachability{family=\"$family\"})",
+          "expr": "count by (state) (validator_p2p_reachability{family=\"Ipv4\"})",
           "legendFormat": "{{state}}"
         }
       ],
@@ -140,11 +123,69 @@
           }
         }
       ],
-      "options": { "tooltip": { "mode": "multi" } },
+      "options": {
+        "tooltip": { "mode": "multi" },
+        "legend": { "showLegend": true, "displayMode": "table", "placement": "right", "width": 260, "calcs": ["last"] }
+      },
       "fieldConfig": {
         "defaults": {
           "min": 0,
-          "custom": { "stacking": { "mode": "normal" }, "fillOpacity": 70, "lineWidth": 0, "showPoints": "never" }
+          "custom": { "stacking": { "mode": "normal" }, "fillOpacity": 40, "lineWidth": 1, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "Reachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } }] },
+          { "matcher": { "id": "byName", "options": "NoPublishedAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#8e8e8e" } }] },
+          { "matcher": { "id": "byName", "options": "OnlyPrivateAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "blue" } }] },
+          { "matcher": { "id": "byName", "options": "HostUnreachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "purple" } }] },
+          { "matcher": { "id": "byName", "options": "ConnectionTimeout" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } }] },
+          { "matcher": { "id": "byName", "options": "ConnectionRefused" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }] },
+          { "matcher": { "id": "byName", "options": "HandshakeFailed" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "yellow" } }] },
+          { "matcher": { "id": "byName", "options": "WrongPeerId" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#1fb5ad" } }] },
+          { "matcher": { "id": "byName", "options": "Unknown" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#c4c4c4" } }] }
+        ]
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Validators by state, IPv6",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 13 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "count by (state) (validator_p2p_reachability{family=\"Ipv6\"})",
+          "legendFormat": "{{state}}"
+        }
+      ],
+      "transformations": [
+        { "id": "joinByField", "options": { "byField": "Time", "mode": "outer" } },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "Time": 0,
+              "Reachable": 1,
+              "Unknown": 2,
+              "WrongPeerId": 3,
+              "HandshakeFailed": 4,
+              "ConnectionRefused": 5,
+              "ConnectionTimeout": 6,
+              "HostUnreachable": 7,
+              "OnlyPrivateAddresses": 8,
+              "NoPublishedAddresses": 9
+            }
+          }
+        }
+      ],
+      "options": {
+        "tooltip": { "mode": "multi" },
+        "legend": { "showLegend": true, "displayMode": "table", "placement": "right", "width": 260, "calcs": ["last"] }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "custom": { "stacking": { "mode": "normal" }, "fillOpacity": 40, "lineWidth": 1, "showPoints": "never" }
         },
         "overrides": [
           { "matcher": { "id": "byName", "options": "Reachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } }] },
@@ -164,8 +205,8 @@
       "type": "table",
       "title": "Last check",
       "description": "The state of the last check of each validator in each IP family.",
-      "gridPos": { "h": 12, "w": 24, "x": 0, "y": 13 },
-      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 12, "w": 24, "x": 0, "y": 21 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         { "refId": "A", "expr": "validator_p2p_reachability", "instant": true, "range": false, "format": "table" }
       ],
@@ -215,8 +256,8 @@
       "id": 5,
       "type": "timeseries",
       "title": "Check duration",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 25 },
-      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 33 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
           "refId": "A",
@@ -235,8 +276,8 @@
       "id": 6,
       "type": "timeseries",
       "title": "DHT record lookups per hour",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 25 },
-      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 33 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
           "refId": "A",
@@ -256,15 +297,15 @@
       "type": "row",
       "title": "The monitor's network",
       "collapsed": true,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 33 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 41 },
       "panels": [
         {
           "id": 8,
           "type": "timeseries",
           "title": "Addresses in dial backoff",
           "description": "Addresses that the monitor does not dial again for one check interval after a failed dial.",
-          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 34 },
-          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 42 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
             { "refId": "A", "expr": "validator_p2p_dial_backoff_addresses", "legendFormat": "addresses" }
           ],
@@ -276,8 +317,8 @@
           "type": "timeseries",
           "title": "Traffic",
           "description": "Bytes per second over the monitor's libp2p connections. The RPC connection to the chain is not counted.",
-          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 34 },
-          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 42 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
             {
               "refId": "A",
