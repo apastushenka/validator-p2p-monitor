@@ -122,13 +122,17 @@ pub enum BackoffReason {
 }
 
 impl BackoffReason {
-    /// `None` for failures on this machine's side, such as a missing route.
+    /// `None` for errors that mostly come from this machine's side, such as a missing route.
     pub fn from_error(error: &ConnectError) -> Option<Self> {
         match error {
             TransportTimeoutError::Timeout => Some(Self::ConnectionTimeout),
             TransportTimeoutError::Other(error) => match error.kind() {
                 io::ErrorKind::ConnectionRefused => Some(Self::ConnectionRefused),
                 io::ErrorKind::HostUnreachable => Some(Self::HostUnreachable),
+                // Over IPv6, a firewall rejecting the connection as prohibited.
+                io::ErrorKind::PermissionDenied => Some(Self::HostUnreachable),
+                // The kernel gave up on the SYN before our timeout.
+                io::ErrorKind::TimedOut => Some(Self::ConnectionTimeout),
                 _ => None,
             },
             TransportTimeoutError::TimerError(_) => None,
@@ -250,6 +254,14 @@ mod tests {
         assert_eq!(
             BackoffReason::from_error(&io_error(io::ErrorKind::HostUnreachable)),
             Some(BackoffReason::HostUnreachable)
+        );
+        assert_eq!(
+            BackoffReason::from_error(&io_error(io::ErrorKind::PermissionDenied)),
+            Some(BackoffReason::HostUnreachable)
+        );
+        assert_eq!(
+            BackoffReason::from_error(&io_error(io::ErrorKind::TimedOut)),
+            Some(BackoffReason::ConnectionTimeout)
         );
         assert_eq!(
             BackoffReason::from_error(&io_error(io::ErrorKind::NetworkUnreachable)),

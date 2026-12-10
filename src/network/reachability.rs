@@ -11,8 +11,8 @@ pub enum Reachability {
     NoPublishedAddresses,
     /// The record has TCP addresses, but only non-global IPs, such as 10.0.0.1 or 127.0.0.1.
     OnlyPrivateAddresses,
-    /// A router on the way reported the host unreachable or, over IPv4, a firewall rejected the
-    /// connection as prohibited.
+    /// A router on the way reported the host unreachable, or a firewall rejected the connection as
+    /// prohibited.
     HostUnreachable,
     /// The port did not answer within the TCP connect timeout.
     ConnectionTimeout,
