@@ -130,7 +130,7 @@ fn init_logging() {
 fn raise_open_file_limit() {
     match fdlimit::raise_fd_limit() {
         Ok(fdlimit::Outcome::LimitRaised { from, to }) => {
-            tracing::info!(from, to, "raised the open file limit");
+            tracing::info!(from, to, "set the open file limit to the hard limit");
         }
         Ok(fdlimit::Outcome::Unsupported) => {}
         Err(err) => tracing::warn!(%err, "failed to raise the open file limit"),
