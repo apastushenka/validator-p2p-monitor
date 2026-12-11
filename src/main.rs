@@ -35,6 +35,7 @@ const METRICS_PREFIX: &str = "validator_p2p";
 #[tokio::main]
 async fn main() -> ExitCode {
     init_logging();
+    raise_open_file_limit();
 
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
@@ -123,6 +124,17 @@ fn init_logging() {
         .with_env_filter(filter)
         .with_ansi(io::stdout().is_terminal())
         .init();
+}
+
+/// Docker and systemd set the soft limit to 1024, which the dials on a large network outgrow.
+fn raise_open_file_limit() {
+    match fdlimit::raise_fd_limit() {
+        Ok(fdlimit::Outcome::LimitRaised { from, to }) => {
+            tracing::info!(from, to, "set the open file limit to the hard limit");
+        }
+        Ok(fdlimit::Outcome::Unsupported) => {}
+        Err(err) => tracing::warn!(%err, "failed to raise the open file limit"),
+    }
 }
 
 /// The error chain without the causes the message already contains: a subxt error
