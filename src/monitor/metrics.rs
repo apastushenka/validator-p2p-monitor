@@ -71,8 +71,8 @@ impl Collector for ReportCollector {
         let mut reachability = encoder.encode_descriptor(
             "reachability",
             "The state of the last check of each validator in each IP family: whether it took \
-             connections at the addresses it publishes, or how far a dial got. The value is \
-             always 1.",
+             connections at the addresses it publishes, or how far a dial got. Each state has a \
+             series: 1 for the state of the last check, 0 for the others.",
             None,
             MetricType::Gauge,
         )?;
@@ -83,17 +83,20 @@ impl Collector for ReportCollector {
             };
 
             let account = account.display(report.ss58_prefix).to_string();
-            for (family, state) in [
+            for (family, last) in [
                 (address::Family::Ipv4, check.ipv4),
                 (address::Family::Ipv6, check.ipv6),
             ] {
-                let labels = ReachabilityLabels {
-                    account: account.clone(),
-                    family,
-                    state,
-                };
-                let metric = reachability.encode_family(&labels)?;
-                ConstGauge::new(1).encode(metric)?;
+                for state in Reachability::iter() {
+                    let labels = ReachabilityLabels {
+                        account: account.clone(),
+                        family,
+                        state,
+                    };
+                    let metric = reachability.encode_family(&labels)?;
+                    let value = i64::from(state == last);
+                    ConstGauge::new(value).encode(metric)?;
+                }
             }
         }
 
@@ -106,4 +109,72 @@ struct ReachabilityLabels {
     account: String,
     family: address::Family,
     state: Reachability,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use prometheus_client::{encoding::text::encode, registry::Registry};
+    use strum::IntoEnumIterator;
+    use tokio::sync::watch;
+
+    use super::ReportCollector;
+    use crate::{
+        account::Account,
+        monitor::{check::Check, report::Report},
+        network::Reachability,
+        record::RecordStatus,
+    };
+
+    fn account(index: u8) -> Account {
+        Account::Id32([index; 32])
+    }
+
+    /// The samples of `reachability`, each as its labels and value.
+    fn reachability(validators: BTreeMap<Account, Option<Check>>) -> Vec<String> {
+        let (_report_tx, report_rx) = watch::channel(Report { ss58_prefix: 0, validators });
+        let mut registry = Registry::default();
+        registry.register_collector(Box::new(ReportCollector(report_rx)));
+
+        let mut text = String::new();
+        encode(&mut text, &registry).unwrap();
+        text.lines()
+            .filter_map(|line| line.strip_prefix("reachability"))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn last_state_is_one_and_the_others_zero() {
+        let check = Check {
+            record: RecordStatus::Found,
+            ipv4: Reachability::Reachable,
+            ipv6: Reachability::NoPublishedAddresses,
+        };
+        let samples = reachability(BTreeMap::from([
+            (account(0), Some(check)),
+            (account(1), None),
+        ]));
+
+        let ss58 = account(0).display(0).to_string();
+        let ones: Vec<_> = samples
+            .iter()
+            .filter_map(|sample| sample.strip_suffix(" 1"))
+            .collect();
+        assert_eq!(
+            ones,
+            [
+                format!(r#"{{account="{ss58}",family="Ipv4",state="Reachable"}}"#),
+                format!(r#"{{account="{ss58}",family="Ipv6",state="NoPublishedAddresses"}}"#),
+            ]
+        );
+        // The unchecked validator has no samples, so all the zeros are the other states of the
+        // checked one.
+        let zeros = samples
+            .iter()
+            .filter(|sample| sample.ends_with(" 0"))
+            .count();
+        assert_eq!(zeros, 2 * (Reachability::iter().count() - 1));
+    }
 }

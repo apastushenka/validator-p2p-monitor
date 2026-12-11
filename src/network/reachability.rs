@@ -4,7 +4,7 @@ use super::backoff::BackoffReason;
 
 /// Whether a node takes connections, how far a dial to it got, or why it was not dialed. Several
 /// addresses take the greatest value among them, so the order of the variants matters.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, EncodeLabelValue)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, EncodeLabelValue, strum::EnumIter)]
 pub enum Reachability {
     /// No valid record, or no TCP address in it to dial. A DNS name counts only if it resolves to an
     /// IP of the family.

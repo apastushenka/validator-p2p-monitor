@@ -30,7 +30,7 @@
         },
         {
           "refId": "C",
-          "expr": "(count(count by (account) (validator_p2p_reachability{state=\"Reachable\"})) or vector(0)) / count(count by (account) (validator_p2p_reachability))",
+          "expr": "sum(max by (account) (validator_p2p_reachability{state=\"Reachable\"})) / count(count by (account) (validator_p2p_reachability))",
           "instant": true,
           "range": false,
           "legendFormat": "reachable"
@@ -57,21 +57,21 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "count(count by (account) (validator_p2p_reachability{state=\"Reachable\"})) or 0 * count(count by (account) (validator_p2p_reachability))",
+          "expr": "sum(max by (account) (validator_p2p_reachability{state=\"Reachable\"}))",
           "instant": true,
           "range": false,
           "legendFormat": "any"
         },
         {
           "refId": "B",
-          "expr": "count(validator_p2p_reachability{family=\"Ipv4\", state=\"Reachable\"}) or 0 * count(count by (account) (validator_p2p_reachability))",
+          "expr": "sum(validator_p2p_reachability{family=\"Ipv4\", state=\"Reachable\"})",
           "instant": true,
           "range": false,
           "legendFormat": "IPv4"
         },
         {
           "refId": "C",
-          "expr": "count(validator_p2p_reachability{family=\"Ipv6\", state=\"Reachable\"}) or 0 * count(count by (account) (validator_p2p_reachability))",
+          "expr": "sum(validator_p2p_reachability{family=\"Ipv6\", state=\"Reachable\"})",
           "instant": true,
           "range": false,
           "legendFormat": "IPv6"
@@ -99,7 +99,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "count by (state) (validator_p2p_reachability{family=\"Ipv4\"})",
+          "expr": "sum by (state) (validator_p2p_reachability{family=\"Ipv4\"})",
           "legendFormat": "{{state}}"
         }
       ],
@@ -154,7 +154,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "count by (state) (validator_p2p_reachability{family=\"Ipv6\"})",
+          "expr": "sum by (state) (validator_p2p_reachability{family=\"Ipv6\"})",
           "legendFormat": "{{state}}"
         }
       ],
@@ -208,7 +208,7 @@
       "gridPos": { "h": 12, "w": 24, "x": 0, "y": 21 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
-        { "refId": "A", "expr": "validator_p2p_reachability", "instant": true, "range": false, "format": "table" }
+        { "refId": "A", "expr": "validator_p2p_reachability == 1", "instant": true, "range": false, "format": "table" }
       ],
       "transformations": [
         { "id": "groupingToMatrix", "options": { "columnField": "family", "rowField": "account", "valueField": "state" } },
