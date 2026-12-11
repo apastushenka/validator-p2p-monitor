@@ -11,6 +11,7 @@ use prometheus_client::{
     },
     registry::{Registry, Unit},
 };
+use strum::IntoEnumIterator;
 use tokio::sync::watch;
 
 use super::report::Report;
@@ -28,12 +29,7 @@ impl Metrics {
             Histogram::new(exponential_buckets(0.5, 2.0, 10))
         });
         // Every status shows from the start, rather than after its first check.
-        for record in [
-            RecordStatus::Found,
-            RecordStatus::Invalid,
-            RecordStatus::NotFound,
-            RecordStatus::Timeout,
-        ] {
+        for record in RecordStatus::iter() {
             check_duration.get_or_create_owned(&CheckLabels { record });
         }
 

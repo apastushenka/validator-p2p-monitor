@@ -89,7 +89,7 @@ impl DhtRecord {
     }
 }
 
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, EncodeLabelValue)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, EncodeLabelValue, strum::EnumIter)]
 pub enum RecordStatus {
     /// A version passed verification, even if the lookup then ran out of time.
     Found,

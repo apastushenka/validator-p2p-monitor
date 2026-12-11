@@ -17,6 +17,7 @@ use prometheus_client::{
     metrics::{counter::Counter, family::Family},
     registry::Registry,
 };
+use strum::IntoEnumIterator;
 
 use super::backoff::{Backoff, BackoffReason, ConnectError};
 use crate::address::is_global;
@@ -131,8 +132,8 @@ pub struct Metrics {
 impl Metrics {
     pub fn new(registry: &mut Registry) -> Self {
         let skipped = Family::default();
-        // Both reasons show from the start, at zero, rather than after their first skipped dial.
-        for reason in [SkipReason::NotGlobal, SkipReason::Backoff] {
+        // Every reason shows from the start, at zero, rather than after its first skipped dial.
+        for reason in SkipReason::iter() {
             skipped.get_or_create_owned(&SkipLabels { reason });
         }
         registry.sub_registry_with_prefix("dial_filter").register(
@@ -149,7 +150,7 @@ struct SkipLabels {
     reason: SkipReason,
 }
 
-#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelValue)]
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelValue, strum::EnumIter)]
 enum SkipReason {
     NotGlobal,
     Backoff,
