@@ -36,7 +36,7 @@
           "legendFormat": "reachable"
         }
       ],
-      "options": { "colorMode": "none", "justifyMode": "center", "wideLayout": false, "text": { "valueSize": 64 } },
+      "options": { "colorMode": "none", "justifyMode": "center", "textMode": "value_and_name", "wideLayout": false, "text": { "valueSize": 64 } },
       "fieldConfig": {
         "defaults": {},
         "overrides": [
@@ -94,13 +94,18 @@
       "id": 3,
       "type": "timeseries",
       "title": "Validators by state, IPv4",
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 5 },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
           "refId": "A",
           "expr": "sum by (state) (validator_p2p_reachability{family=\"Ipv4\"})",
           "legendFormat": "{{state}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(validator_p2p_validators) - (count(count by (account) (validator_p2p_reachability)) or vector(0))",
+          "legendFormat": "Unchecked"
         }
       ],
       "transformations": [
@@ -111,14 +116,15 @@
             "indexByName": {
               "Time": 0,
               "Reachable": 1,
-              "Unknown": 2,
-              "WrongPeerId": 3,
-              "HandshakeFailed": 4,
-              "ConnectionRefused": 5,
-              "ConnectionTimeout": 6,
-              "HostUnreachable": 7,
-              "OnlyPrivateAddresses": 8,
-              "NoPublishedAddresses": 9
+              "Unchecked": 2,
+              "Unknown": 3,
+              "WrongPeerId": 4,
+              "HandshakeFailed": 5,
+              "ConnectionRefused": 6,
+              "ConnectionTimeout": 7,
+              "HostUnreachable": 8,
+              "OnlyPrivateAddresses": 9,
+              "NoPublishedAddresses": 10
             }
           }
         }
@@ -134,14 +140,22 @@
         },
         "overrides": [
           { "matcher": { "id": "byName", "options": "Reachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } }] },
-          { "matcher": { "id": "byName", "options": "NoPublishedAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#8e8e8e" } }] },
-          { "matcher": { "id": "byName", "options": "OnlyPrivateAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "blue" } }] },
-          { "matcher": { "id": "byName", "options": "HostUnreachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "purple" } }] },
+          { "matcher": { "id": "byName", "options": "NoPublishedAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b7189" } }] },
+          { "matcher": { "id": "byName", "options": "OnlyPrivateAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "light-blue" } }] },
+          { "matcher": { "id": "byName", "options": "HostUnreachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "dark-red" } }] },
           { "matcher": { "id": "byName", "options": "ConnectionTimeout" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } }] },
           { "matcher": { "id": "byName", "options": "ConnectionRefused" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }] },
           { "matcher": { "id": "byName", "options": "HandshakeFailed" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "yellow" } }] },
-          { "matcher": { "id": "byName", "options": "WrongPeerId" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#1fb5ad" } }] },
-          { "matcher": { "id": "byName", "options": "Unknown" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#c4c4c4" } }] }
+          { "matcher": { "id": "byName", "options": "WrongPeerId" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "purple" } }] },
+          { "matcher": { "id": "byName", "options": "Unknown" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#c4c4c4" } }] },
+          {
+            "matcher": { "id": "byName", "options": "Unchecked" },
+            "properties": [
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#1fb5ad" } },
+              { "id": "custom.fillOpacity", "value": 25 },
+              { "id": "custom.lineWidth", "value": 0 }
+            ]
+          }
         ]
       }
     },
@@ -149,13 +163,18 @@
       "id": 10,
       "type": "timeseries",
       "title": "Validators by state, IPv6",
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 13 },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 14 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
           "refId": "A",
           "expr": "sum by (state) (validator_p2p_reachability{family=\"Ipv6\"})",
           "legendFormat": "{{state}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(validator_p2p_validators) - (count(count by (account) (validator_p2p_reachability)) or vector(0))",
+          "legendFormat": "Unchecked"
         }
       ],
       "transformations": [
@@ -166,14 +185,15 @@
             "indexByName": {
               "Time": 0,
               "Reachable": 1,
-              "Unknown": 2,
-              "WrongPeerId": 3,
-              "HandshakeFailed": 4,
-              "ConnectionRefused": 5,
-              "ConnectionTimeout": 6,
-              "HostUnreachable": 7,
-              "OnlyPrivateAddresses": 8,
-              "NoPublishedAddresses": 9
+              "Unchecked": 2,
+              "Unknown": 3,
+              "WrongPeerId": 4,
+              "HandshakeFailed": 5,
+              "ConnectionRefused": 6,
+              "ConnectionTimeout": 7,
+              "HostUnreachable": 8,
+              "OnlyPrivateAddresses": 9,
+              "NoPublishedAddresses": 10
             }
           }
         }
@@ -189,14 +209,22 @@
         },
         "overrides": [
           { "matcher": { "id": "byName", "options": "Reachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } }] },
-          { "matcher": { "id": "byName", "options": "NoPublishedAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#8e8e8e" } }] },
-          { "matcher": { "id": "byName", "options": "OnlyPrivateAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "blue" } }] },
-          { "matcher": { "id": "byName", "options": "HostUnreachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "purple" } }] },
+          { "matcher": { "id": "byName", "options": "NoPublishedAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b7189" } }] },
+          { "matcher": { "id": "byName", "options": "OnlyPrivateAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "light-blue" } }] },
+          { "matcher": { "id": "byName", "options": "HostUnreachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "dark-red" } }] },
           { "matcher": { "id": "byName", "options": "ConnectionTimeout" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } }] },
           { "matcher": { "id": "byName", "options": "ConnectionRefused" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }] },
           { "matcher": { "id": "byName", "options": "HandshakeFailed" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "yellow" } }] },
-          { "matcher": { "id": "byName", "options": "WrongPeerId" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#1fb5ad" } }] },
-          { "matcher": { "id": "byName", "options": "Unknown" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#c4c4c4" } }] }
+          { "matcher": { "id": "byName", "options": "WrongPeerId" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "purple" } }] },
+          { "matcher": { "id": "byName", "options": "Unknown" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#c4c4c4" } }] },
+          {
+            "matcher": { "id": "byName", "options": "Unchecked" },
+            "properties": [
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#1fb5ad" } },
+              { "id": "custom.fillOpacity", "value": 25 },
+              { "id": "custom.lineWidth", "value": 0 }
+            ]
+          }
         ]
       }
     },
@@ -205,7 +233,7 @@
       "type": "table",
       "title": "Last check",
       "description": "The state of the last check of each validator in each IP family.",
-      "gridPos": { "h": 12, "w": 24, "x": 0, "y": 21 },
+      "gridPos": { "h": 12, "w": 24, "x": 0, "y": 23 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         { "refId": "A", "expr": "validator_p2p_reachability == 1", "instant": true, "range": false, "format": "table" }
@@ -235,13 +263,13 @@
                     "type": "value",
                     "options": {
                       "Reachable": { "color": "green", "index": 0 },
-                      "NoPublishedAddresses": { "color": "#8e8e8e", "index": 1 },
-                      "OnlyPrivateAddresses": { "color": "blue", "index": 2 },
-                      "HostUnreachable": { "color": "purple", "index": 3 },
+                      "NoPublishedAddresses": { "color": "#5b7189", "index": 1 },
+                      "OnlyPrivateAddresses": { "color": "light-blue", "index": 2 },
+                      "HostUnreachable": { "color": "dark-red", "index": 3 },
                       "ConnectionTimeout": { "color": "red", "index": 4 },
                       "ConnectionRefused": { "color": "orange", "index": 5 },
                       "HandshakeFailed": { "color": "yellow", "index": 6 },
-                      "WrongPeerId": { "color": "#1fb5ad", "index": 7 },
+                      "WrongPeerId": { "color": "purple", "index": 7 },
                       "Unknown": { "color": "#c4c4c4", "index": 8 }
                     }
                   }
@@ -256,7 +284,7 @@
       "id": 5,
       "type": "timeseries",
       "title": "Check duration",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 33 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 35 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -276,7 +304,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "DHT record lookups per hour",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 33 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 35 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
@@ -297,14 +325,14 @@
       "type": "row",
       "title": "The monitor's network",
       "collapsed": true,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 41 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 43 },
       "panels": [
         {
           "id": 8,
           "type": "timeseries",
           "title": "Addresses in dial backoff",
           "description": "Addresses that the monitor does not dial again for one check interval after a failed dial.",
-          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 42 },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 44 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
             { "refId": "A", "expr": "validator_p2p_dial_backoff_addresses", "legendFormat": "addresses" }
@@ -317,7 +345,7 @@
           "type": "timeseries",
           "title": "Traffic",
           "description": "Bytes per second over the monitor's libp2p connections. The RPC connection to the chain is not counted.",
-          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 42 },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 44 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
             {
@@ -327,6 +355,100 @@
             }
           ],
           "fieldConfig": { "defaults": { "unit": "Bps", "min": 0, "custom": { "showPoints": "never" } } }
+        },
+        {
+          "id": 11,
+          "type": "timeseries",
+          "title": "Open connections",
+          "description": "The monitor's libp2p connections: those established minus those closed since it started.",
+          "gridPos": { "h": 8, "w": 24, "x": 0, "y": 52 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(libp2p_swarm_connections_established_total) - sum(libp2p_swarm_connections_duration_seconds_count)",
+              "legendFormat": "open"
+            }
+          ],
+          "options": { "legend": { "showLegend": true, "displayMode": "table", "placement": "right", "width": 300, "calcs": ["mean", "max"] } },
+          "fieldConfig": { "defaults": { "min": 0, "custom": { "showPoints": "never" } } }
+        },
+        {
+          "id": 12,
+          "type": "timeseries",
+          "title": "Connections per second",
+          "description": "Connections opened per second, drawn above zero, and closed, drawn below zero.",
+          "gridPos": { "h": 10, "w": 24, "x": 0, "y": 60 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(rate(libp2p_swarm_connections_established_total[$__rate_interval]))",
+              "legendFormat": "opened"
+            },
+            {
+              "refId": "B",
+              "expr": "sum(rate(libp2p_swarm_connections_duration_seconds_count[$__rate_interval]))",
+              "legendFormat": "closed"
+            }
+          ],
+          "options": { "legend": { "showLegend": true, "displayMode": "table", "placement": "right", "width": 300, "calcs": ["mean", "max"] } },
+          "fieldConfig": {
+            "defaults": { "custom": { "showPoints": "never" } },
+            "overrides": [
+              {
+                "matcher": { "id": "byName", "options": "closed" },
+                "properties": [{ "id": "custom.transform", "value": "negative-Y" }]
+              }
+            ]
+          }
+        },
+        {
+          "id": 13,
+          "type": "timeseries",
+          "title": "Dials per second",
+          "description": "Dials to peers, the addresses of the dials that failed by error, and the addresses the dial filter skipped by reason. A failed dial counts each of its addresses, so the addresses it skipped count as transport failures too.",
+          "gridPos": { "h": 10, "w": 24, "x": 0, "y": 70 },
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(rate(libp2p_swarm_dial_attempt_total[$__rate_interval]))",
+              "legendFormat": "dials"
+            },
+            {
+              "refId": "B",
+              "expr": "sum by (error) (rate(libp2p_swarm_outgoing_connection_error_total[$__rate_interval]))",
+              "legendFormat": "failed: {{error}}"
+            },
+            {
+              "refId": "C",
+              "expr": "sum by (reason) (rate(validator_p2p_dial_filter_skipped_total[$__rate_interval]))",
+              "legendFormat": "skipped: {{reason}}"
+            }
+          ],
+          "options": { "legend": { "showLegend": true, "displayMode": "table", "placement": "right", "width": 300, "calcs": ["mean", "max"] } },
+          "fieldConfig": {
+            "defaults": { "min": 0, "custom": { "showPoints": "never" } },
+            "overrides": [
+              {
+                "matcher": { "id": "byName", "options": "failed: TransportOther" },
+                "properties": [{ "id": "displayName", "value": "failed: transport" }]
+              },
+              {
+                "matcher": { "id": "byName", "options": "failed: WrongPeerId" },
+                "properties": [{ "id": "displayName", "value": "failed: wrong peer ID" }]
+              },
+              {
+                "matcher": { "id": "byName", "options": "skipped: Backoff" },
+                "properties": [{ "id": "displayName", "value": "skipped: backoff" }]
+              },
+              {
+                "matcher": { "id": "byName", "options": "skipped: NotGlobal" },
+                "properties": [{ "id": "displayName", "value": "skipped: not global" }]
+              }
+            ]
+          }
         }
       ]
     }
