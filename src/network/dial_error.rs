@@ -88,7 +88,8 @@ impl<E: DialFailure> DialFailure for dns::Error<E> {
                 .max()
                 .unwrap_or(Reachability::Unknown),
             Self::ResolveError(error) => {
-                if error.is_no_records_found() && !error.is_nx_domain() {
+                // The name does not exist, or it has no records of the family.
+                if error.is_no_records_found() {
                     Reachability::NoPublicAddresses
                 } else {
                     Reachability::Unknown
