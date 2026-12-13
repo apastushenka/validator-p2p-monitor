@@ -28,9 +28,8 @@ The states, best first:
   connection.
 - `HostUnreachable`: a router on the way reported the host unreachable, or a firewall prohibited
   the connection.
-- `OnlyPrivateAddresses`: all TCP addresses of the family in the record have non-global IPs, such
-  as 10.0.0.1 or 127.0.0.1.
-- `NoPublishedAddresses`: no valid record, or no TCP address of the family in it.
+- `NoPublishedAddresses`: no valid record, or no TCP address of the family in it other than
+  non-global IPs, such as 10.0.0.1 or 127.0.0.1.
 
 A validator that publishes only IPv4 addresses, or a DNS name that resolves only to IPv4, is
 `NoPublishedAddresses` over IPv6.

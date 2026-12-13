@@ -42,7 +42,12 @@ pub fn is_over_tcp(address: &Multiaddr) -> bool {
     })
 }
 
-pub fn is_dns(address: &Multiaddr) -> bool {
+/// A name counts as public, as the dial filter checks its IPs once resolved.
+pub fn is_public(address: &Multiaddr) -> bool {
+    is_dns(address) || is_global(address)
+}
+
+fn is_dns(address: &Multiaddr) -> bool {
     matches!(
         address.iter().next(),
         Some(Protocol::Dns4(_) | Protocol::Dns6(_))

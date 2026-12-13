@@ -6,11 +6,9 @@ use super::backoff::BackoffReason;
 /// addresses take the greatest value among them, so the order of the variants matters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, EncodeLabelValue, strum::EnumIter)]
 pub enum Reachability {
-    /// No valid record, or no TCP address in it to dial. A DNS name counts only if it resolves to an
-    /// IP of the family.
+    /// No valid record, or no TCP address in it to dial. An IP counts only if it is global, unlike
+    /// 10.0.0.1 or 127.0.0.1, and a DNS name only if it resolves to an IP of the family.
     NoPublishedAddresses,
-    /// The record has TCP addresses, but only non-global IPs, such as 10.0.0.1 or 127.0.0.1.
-    OnlyPrivateAddresses,
     /// A router on the way reported the host unreachable, or a firewall rejected the connection as
     /// prohibited.
     HostUnreachable,
