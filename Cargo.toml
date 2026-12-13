@@ -16,6 +16,7 @@ either = { version = "1.19.0" }
 fdlimit = { version = "0.3.0" }
 futures = { version = "0.3.34" }
 hex = { version = "0.4.3" }
+hickory-resolver = { version = "0.26.4", default-features = false, features = ["system-config"] }
 ip_network = { version = "0.4.1" }
 itertools = { version = "0.14.0" }
 libp2p = { version = "0.57.1", features = ["dns", "ed25519", "identify", "kad", "macros", "metrics", "noise", "tcp", "tokio", "websocket", "yamux"] }
