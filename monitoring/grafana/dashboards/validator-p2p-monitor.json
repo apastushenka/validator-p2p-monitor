@@ -366,7 +366,7 @@
           "targets": [
             {
               "refId": "A",
-              "expr": "sum(libp2p_swarm_connections_established_total) - sum(libp2p_swarm_connections_duration_seconds_count)",
+              "expr": "sum(libp2p_swarm_connections_established_total) - (sum(libp2p_swarm_connections_duration_seconds_count) or vector(0))",
               "legendFormat": "open"
             }
           ],
@@ -406,20 +406,20 @@
         {
           "id": 13,
           "type": "timeseries",
-          "title": "Dials per second",
-          "description": "Dials to peers, the addresses of the dials that failed by error, and the addresses the dial filter skipped by reason. A failed dial counts each of its addresses, so the addresses it skipped count as transport failures too.",
+          "title": "TCP dials per second",
+          "description": "TCP connection attempts by address, from DHT lookups and validator probes alike: those that went out, those that failed by reason, and those the dial filter skipped by reason. It does not see DNS lookups, the Noise and Yamux handshakes or the peer ID check.",
           "gridPos": { "h": 10, "w": 24, "x": 0, "y": 70 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
             {
               "refId": "A",
-              "expr": "sum(rate(libp2p_swarm_dial_attempt_total[$__rate_interval]))",
-              "legendFormat": "dials"
+              "expr": "sum(rate(validator_p2p_dial_filter_dialed_total[$__rate_interval]))",
+              "legendFormat": "dialed"
             },
             {
               "refId": "B",
-              "expr": "sum by (error) (rate(libp2p_swarm_outgoing_connection_error_total[$__rate_interval]))",
-              "legendFormat": "failed: {{error}}"
+              "expr": "sum by (reason) (rate(validator_p2p_dial_filter_failed_total[$__rate_interval]))",
+              "legendFormat": "failed: {{reason}}"
             },
             {
               "refId": "C",
@@ -432,12 +432,20 @@
             "defaults": { "min": 0, "custom": { "showPoints": "never" } },
             "overrides": [
               {
-                "matcher": { "id": "byName", "options": "failed: TransportOther" },
-                "properties": [{ "id": "displayName", "value": "failed: transport" }]
+                "matcher": { "id": "byName", "options": "failed: ConnectionTimeout" },
+                "properties": [{ "id": "displayName", "value": "failed: timeout" }]
               },
               {
-                "matcher": { "id": "byName", "options": "failed: WrongPeerId" },
-                "properties": [{ "id": "displayName", "value": "failed: wrong peer ID" }]
+                "matcher": { "id": "byName", "options": "failed: ConnectionRefused" },
+                "properties": [{ "id": "displayName", "value": "failed: refused" }]
+              },
+              {
+                "matcher": { "id": "byName", "options": "failed: HostUnreachable" },
+                "properties": [{ "id": "displayName", "value": "failed: host unreachable" }]
+              },
+              {
+                "matcher": { "id": "byName", "options": "failed: Other" },
+                "properties": [{ "id": "displayName", "value": "failed: other" }]
               },
               {
                 "matcher": { "id": "byName", "options": "skipped: Backoff" },
