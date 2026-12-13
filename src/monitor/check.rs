@@ -53,7 +53,7 @@ async fn reachability(
     peers: HashMap<PeerId, Vec<Multiaddr>>,
 ) -> anyhow::Result<Reachability> {
     if peers.is_empty() {
-        return Ok(Reachability::NoPublishedAddresses);
+        return Ok(Reachability::NoPublicAddresses);
     }
 
     let mut best = Reachability::MIN;

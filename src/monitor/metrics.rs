@@ -150,7 +150,7 @@ mod tests {
         let check = Check {
             record: RecordStatus::Found,
             ipv4: Reachability::Reachable,
-            ipv6: Reachability::NoPublishedAddresses,
+            ipv6: Reachability::NoPublicAddresses,
         };
         let samples = reachability(BTreeMap::from([
             (account(0), Some(check)),
@@ -166,7 +166,7 @@ mod tests {
             ones,
             [
                 format!(r#"{{account="{ss58}",family="Ipv4",state="Reachable"}}"#),
-                format!(r#"{{account="{ss58}",family="Ipv6",state="NoPublishedAddresses"}}"#),
+                format!(r#"{{account="{ss58}",family="Ipv6",state="NoPublicAddresses"}}"#),
             ]
         );
         // The unchecked validator has no samples, so all the zeros are the other states of the

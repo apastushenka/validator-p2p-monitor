@@ -123,7 +123,7 @@
               "ConnectionRefused": 6,
               "ConnectionTimeout": 7,
               "HostUnreachable": 8,
-              "NoPublishedAddresses": 9
+              "NoPublicAddresses": 9
             }
           }
         }
@@ -139,7 +139,7 @@
         },
         "overrides": [
           { "matcher": { "id": "byName", "options": "Reachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } }] },
-          { "matcher": { "id": "byName", "options": "NoPublishedAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b7189" } }] },
+          { "matcher": { "id": "byName", "options": "NoPublicAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b7189" } }] },
           { "matcher": { "id": "byName", "options": "HostUnreachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "dark-red" } }] },
           { "matcher": { "id": "byName", "options": "ConnectionTimeout" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } }] },
           { "matcher": { "id": "byName", "options": "ConnectionRefused" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }] },
@@ -190,7 +190,7 @@
               "ConnectionRefused": 6,
               "ConnectionTimeout": 7,
               "HostUnreachable": 8,
-              "NoPublishedAddresses": 9
+              "NoPublicAddresses": 9
             }
           }
         }
@@ -206,7 +206,7 @@
         },
         "overrides": [
           { "matcher": { "id": "byName", "options": "Reachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } }] },
-          { "matcher": { "id": "byName", "options": "NoPublishedAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b7189" } }] },
+          { "matcher": { "id": "byName", "options": "NoPublicAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b7189" } }] },
           { "matcher": { "id": "byName", "options": "HostUnreachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "dark-red" } }] },
           { "matcher": { "id": "byName", "options": "ConnectionTimeout" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } }] },
           { "matcher": { "id": "byName", "options": "ConnectionRefused" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }] },
@@ -259,7 +259,7 @@
                     "type": "value",
                     "options": {
                       "Reachable": { "color": "green", "index": 0 },
-                      "NoPublishedAddresses": { "color": "#5b7189", "index": 1 },
+                      "NoPublicAddresses": { "color": "#5b7189", "index": 1 },
                       "HostUnreachable": { "color": "dark-red", "index": 2 },
                       "ConnectionTimeout": { "color": "red", "index": 3 },
                       "ConnectionRefused": { "color": "orange", "index": 4 },

@@ -28,11 +28,11 @@ The states, best first:
   connection.
 - `HostUnreachable`: a router on the way reported the host unreachable, or a firewall prohibited
   the connection.
-- `NoPublishedAddresses`: no valid record, or no TCP address of the family in it other than
-  non-global IPs, such as 10.0.0.1 or 127.0.0.1.
+- `NoPublicAddresses`: no valid record, or no public TCP address of the family in it: non-global
+  IPs, such as 10.0.0.1 or 127.0.0.1, do not count.
 
 A validator that publishes only IPv4 addresses, or a DNS name that resolves only to IPv4, is
-`NoPublishedAddresses` over IPv6.
+`NoPublicAddresses` over IPv6.
 
 The checks only dial out and need no open ports. The monitor's HTTP server with `/health` and
 `/health/readiness` listens on port 8080 on all interfaces by default; under Compose the address

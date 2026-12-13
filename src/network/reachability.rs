@@ -8,7 +8,7 @@ use super::backoff::BackoffReason;
 pub enum Reachability {
     /// No valid record, or no TCP address in it to dial. An IP counts only if it is global, unlike
     /// 10.0.0.1 or 127.0.0.1, and a DNS name only if it resolves to an IP of the family.
-    NoPublishedAddresses,
+    NoPublicAddresses,
     /// A router on the way reported the host unreachable, or a firewall rejected the connection as
     /// prohibited.
     HostUnreachable,
@@ -27,7 +27,7 @@ pub enum Reachability {
 }
 
 impl Reachability {
-    pub const MIN: Self = Self::NoPublishedAddresses;
+    pub const MIN: Self = Self::NoPublicAddresses;
 }
 
 impl From<BackoffReason> for Reachability {
