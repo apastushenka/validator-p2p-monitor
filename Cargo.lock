@@ -5598,6 +5598,7 @@ dependencies = [
  "fdlimit",
  "futures",
  "hex",
+ "hickory-resolver",
  "ip_network",
  "itertools 0.14.0",
  "libp2p",

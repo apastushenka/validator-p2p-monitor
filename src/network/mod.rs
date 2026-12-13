@@ -199,22 +199,30 @@ fn transport(
     metrics: &dial_filter::Metrics,
     registry: &mut Registry,
 ) -> anyhow::Result<Boxed<(PeerId, StreamMuxerBox)>> {
+    // Search domains would turn an empty answer for a name into an NXDOMAIN.
+    let (system, resolver_options) = hickory_resolver::system_conf::read_system_conf()
+        .context("read the system DNS configuration")?;
+    let resolver_config = dns::ResolverConfig::from_name_servers(system.name_servers);
+
     // DNS sits above the handshake, as in libp2p's builder: when a resolved address takes the TCP
     // connection but fails the handshake, DNS goes on to the next one.
-    let plain = dns::tokio::Transport::system(
+    let plain = dns::tokio::Transport::custom(
         tcp_transport(backoff.clone(), metrics.clone())
             .upgrade(Version::V1Lazy)
             .authenticate(noise::Config::new(key)?)
             .multiplex(yamux::Config::default()),
-    )?;
+        resolver_config.clone(),
+        resolver_options.clone(),
+    );
 
     // A node listens on WebSocket instead of plain TCP unless it is a validator or sets
     // --listen-addr, and a validator may set a WebSocket address there too. WebSocket needs DNS
     // under it rather than above, as TLS takes the host name of a /dns address.
-    let websocket = websocket::Config::new(dns::tokio::Transport::system(tcp_transport(
-        backoff.clone(),
-        metrics.clone(),
-    ))?)
+    let websocket = websocket::Config::new(dns::tokio::Transport::custom(
+        tcp_transport(backoff.clone(), metrics.clone()),
+        resolver_config,
+        resolver_options,
+    ))
     .upgrade(Version::V1Lazy)
     .authenticate(noise::Config::new(key)?)
     .multiplex(yamux::Config::default());
