@@ -123,8 +123,7 @@
               "ConnectionRefused": 6,
               "ConnectionTimeout": 7,
               "HostUnreachable": 8,
-              "OnlyPrivateAddresses": 9,
-              "NoPublishedAddresses": 10
+              "NoPublicAddresses": 9
             }
           }
         }
@@ -140,8 +139,7 @@
         },
         "overrides": [
           { "matcher": { "id": "byName", "options": "Reachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } }] },
-          { "matcher": { "id": "byName", "options": "NoPublishedAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b7189" } }] },
-          { "matcher": { "id": "byName", "options": "OnlyPrivateAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "light-blue" } }] },
+          { "matcher": { "id": "byName", "options": "NoPublicAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b7189" } }] },
           { "matcher": { "id": "byName", "options": "HostUnreachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "dark-red" } }] },
           { "matcher": { "id": "byName", "options": "ConnectionTimeout" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } }] },
           { "matcher": { "id": "byName", "options": "ConnectionRefused" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }] },
@@ -192,8 +190,7 @@
               "ConnectionRefused": 6,
               "ConnectionTimeout": 7,
               "HostUnreachable": 8,
-              "OnlyPrivateAddresses": 9,
-              "NoPublishedAddresses": 10
+              "NoPublicAddresses": 9
             }
           }
         }
@@ -209,8 +206,7 @@
         },
         "overrides": [
           { "matcher": { "id": "byName", "options": "Reachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } }] },
-          { "matcher": { "id": "byName", "options": "NoPublishedAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b7189" } }] },
-          { "matcher": { "id": "byName", "options": "OnlyPrivateAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "light-blue" } }] },
+          { "matcher": { "id": "byName", "options": "NoPublicAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b7189" } }] },
           { "matcher": { "id": "byName", "options": "HostUnreachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "dark-red" } }] },
           { "matcher": { "id": "byName", "options": "ConnectionTimeout" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } }] },
           { "matcher": { "id": "byName", "options": "ConnectionRefused" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }] },
@@ -263,14 +259,13 @@
                     "type": "value",
                     "options": {
                       "Reachable": { "color": "green", "index": 0 },
-                      "NoPublishedAddresses": { "color": "#5b7189", "index": 1 },
-                      "OnlyPrivateAddresses": { "color": "light-blue", "index": 2 },
-                      "HostUnreachable": { "color": "dark-red", "index": 3 },
-                      "ConnectionTimeout": { "color": "red", "index": 4 },
-                      "ConnectionRefused": { "color": "orange", "index": 5 },
-                      "HandshakeFailed": { "color": "yellow", "index": 6 },
-                      "WrongPeerId": { "color": "purple", "index": 7 },
-                      "Unknown": { "color": "#c4c4c4", "index": 8 }
+                      "NoPublicAddresses": { "color": "#5b7189", "index": 1 },
+                      "HostUnreachable": { "color": "dark-red", "index": 2 },
+                      "ConnectionTimeout": { "color": "red", "index": 3 },
+                      "ConnectionRefused": { "color": "orange", "index": 4 },
+                      "HandshakeFailed": { "color": "yellow", "index": 5 },
+                      "WrongPeerId": { "color": "purple", "index": 6 },
+                      "Unknown": { "color": "#c4c4c4", "index": 7 }
                     }
                   }
                 ]

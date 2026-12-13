@@ -89,7 +89,7 @@ impl<E: DialFailure> DialFailure for dns::Error<E> {
                 .unwrap_or(Reachability::Unknown),
             Self::ResolveError(error) => {
                 if error.is_no_records_found() && !error.is_nx_domain() {
-                    Reachability::NoPublishedAddresses
+                    Reachability::NoPublicAddresses
                 } else {
                     Reachability::Unknown
                 }

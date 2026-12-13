@@ -2,13 +2,15 @@
 //! whether it published a valid record in the DHT, and whether it takes connections at the
 //! addresses it publishes in each IP family.
 
-use std::cmp;
+use std::{cmp, collections::HashMap};
+
+use libp2p::{Multiaddr, PeerId};
 
 use crate::{
     address::Family,
     chain::Validator,
     network::{Network, Reachability},
-    record::{DhtRecord, Published, RecordStatus},
+    record::{DhtRecord, RecordStatus},
 };
 
 #[derive(Debug)]
@@ -46,12 +48,13 @@ pub async fn run(network: Network, validator: Validator) -> anyhow::Result<Check
     })
 }
 
-async fn reachability(network: &Network, published: Published) -> anyhow::Result<Reachability> {
-    let peers = match published {
-        Published::Dialable(peers) => peers,
-        Published::OnlyPrivateAddresses => return Ok(Reachability::OnlyPrivateAddresses),
-        Published::Nothing => return Ok(Reachability::NoPublishedAddresses),
-    };
+async fn reachability(
+    network: &Network,
+    peers: HashMap<PeerId, Vec<Multiaddr>>,
+) -> anyhow::Result<Reachability> {
+    if peers.is_empty() {
+        return Ok(Reachability::NoPublicAddresses);
+    }
 
     let mut best = Reachability::MIN;
     for (peer_id, addresses) in peers {

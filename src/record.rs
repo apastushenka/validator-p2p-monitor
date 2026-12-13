@@ -1,5 +1,5 @@
 //! Decoding and verification of a validator's authority discovery record, what its lookup came
-//! to, and what kind of addresses it publishes in each IP family, without the network.
+//! to, and which of its addresses to dial in each IP family, without the network.
 
 use std::{
     collections::HashMap,
@@ -21,14 +21,6 @@ use crate::{
 /// The schnorrkel signing context of every sr25519 signature in Substrate, `SIGNING_CTX` in
 /// sp-core.
 const SIGNING_CONTEXT: &[u8] = b"substrate";
-
-#[derive(Debug, PartialEq)]
-pub enum Published {
-    /// Grouped by peer: after a node key change, records without a creation time name both peers.
-    Dialable(HashMap<PeerId, Vec<Multiaddr>>),
-    OnlyPrivateAddresses,
-    Nothing,
-}
 
 /// A validator's record as one lookup found it: the newest of the versions that pass verification.
 pub struct DhtRecord {
@@ -54,38 +46,17 @@ impl DhtRecord {
         self.status
     }
 
-    /// A name counts as dialable, as the dial filter checks its IPs once resolved.
-    pub fn addresses(&self, family: Family) -> Published {
-        let mut dialable: HashMap<PeerId, Vec<Multiaddr>> = HashMap::new();
-        let mut private = false;
-
-        for record in &self.records {
-            for address in &record.addresses {
-                if !address::is_over_tcp(address) {
-                    continue;
-                }
-                let Some(address) = address::for_family(address, family) else {
-                    continue;
-                };
-
-                if address::is_dns(&address) || address::is_global(&address) {
-                    let addresses = dialable.entry(record.peer_id).or_default();
-                    if !addresses.contains(&address) {
-                        addresses.push(address);
-                    }
-                } else {
-                    private = true;
-                }
-            }
-        }
-
-        if !dialable.is_empty() {
-            Published::Dialable(dialable)
-        } else if private {
-            Published::OnlyPrivateAddresses
-        } else {
-            Published::Nothing
-        }
+    /// Grouped by peer: after a node key change, records without a creation time name both peers.
+    pub fn addresses(&self, family: Family) -> HashMap<PeerId, Vec<Multiaddr>> {
+        self.records
+            .iter()
+            .flat_map(|record| {
+                record
+                    .dialable(family)
+                    .map(move |address| (record.peer_id, address))
+            })
+            .unique()
+            .into_group_map()
     }
 }
 
@@ -174,6 +145,14 @@ impl Record {
             addresses,
             creation_time,
         })
+    }
+
+    fn dialable(&self, family: Family) -> impl Iterator<Item = Multiaddr> {
+        self.addresses
+            .iter()
+            .filter_map(move |address| address::for_family(address, family))
+            .filter(address::is_over_tcp)
+            .filter(address::is_public)
     }
 }
 
@@ -281,13 +260,16 @@ mod schema {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, UNIX_EPOCH};
+    use std::{
+        collections::HashMap,
+        time::{Duration, UNIX_EPOCH},
+    };
 
     use libp2p::{Multiaddr, PeerId, identity::Keypair};
     use parity_scale_codec::Encode;
     use prost::Message as _;
 
-    use super::{DhtRecord, Published, Record, RecordStatus, SIGNING_CONTEXT, newest, schema};
+    use super::{DhtRecord, Record, RecordStatus, SIGNING_CONTEXT, newest, schema};
     use crate::{address::Family, network::RecordLookup};
 
     fn keys() -> (schnorrkel::Keypair, [u8; 32], Keypair) {
@@ -585,13 +567,11 @@ mod tests {
         }
     }
 
-    fn dialable(peers: &[(PeerId, &[&str])]) -> Published {
-        Published::Dialable(
-            peers
-                .iter()
-                .map(|(peer_id, addresses)| (*peer_id, multiaddrs(addresses)))
-                .collect(),
-        )
+    fn dialable(peers: &[(PeerId, &[&str])]) -> HashMap<PeerId, Vec<Multiaddr>> {
+        peers
+            .iter()
+            .map(|(peer_id, addresses)| (*peer_id, multiaddrs(addresses)))
+            .collect()
     }
 
     fn multiaddrs(addresses: &[&str]) -> Vec<Multiaddr> {
@@ -623,7 +603,7 @@ mod tests {
     }
 
     #[test]
-    fn family_of_private_addresses_is_only_private_addresses() {
+    fn private_addresses_are_not_dialable() {
         let peer = PeerId::random();
         let records = records(&[(
             peer,
@@ -638,10 +618,7 @@ mod tests {
             records.addresses(Family::Ipv4),
             dialable(&[(peer, &["/ip4/8.8.8.8/tcp/30333"])])
         );
-        assert_eq!(
-            records.addresses(Family::Ipv6),
-            Published::OnlyPrivateAddresses
-        );
+        assert_eq!(records.addresses(Family::Ipv6), HashMap::new());
     }
 
     #[test]
@@ -669,7 +646,7 @@ mod tests {
             ],
         )]);
 
-        assert_eq!(records.addresses(Family::Ipv6), Published::Nothing);
+        assert_eq!(records.addresses(Family::Ipv6), HashMap::new());
     }
 
     #[test]
