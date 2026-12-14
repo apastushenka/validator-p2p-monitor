@@ -114,7 +114,7 @@ impl Collector for Backoff {
         let gauge = ConstGauge::new(addresses);
         let metric = encoder.encode_descriptor(
             "addresses",
-            "Addresses that failed to answer recently.",
+            "The number of addresses that failed to answer recently.",
             None,
             gauge.metric_type(),
         )?;
