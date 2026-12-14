@@ -353,8 +353,8 @@ mod tests {
         let mut swarm = swarm(&backoff).await;
 
         // libp2p-tcp refuses port 0 without dialing, so an address that passes the filter fails at
-        // once and never reaches the network. The resolver returns an IP given as a name without
-        // asking DNS.
+        // once and never reaches the network. Unless resolv.conf sets ndots above 4, the resolver
+        // returns an IP given as a name without asking DNS.
         let socket: Multiaddr = "/ip4/1.2.3.4/tcp/0".parse().unwrap();
         backoff.on_dial_result::<()>(&socket, &Err(TransportTimeoutError::Timeout));
         let addresses = [
