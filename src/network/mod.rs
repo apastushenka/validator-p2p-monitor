@@ -73,16 +73,27 @@ impl Network {
         dial_backoff: Duration,
         registry: &Mutex<Registry>,
     ) -> anyhow::Result<Self> {
-        let swarm = swarm(node_key, genesis_hash, bootnodes, dial_backoff, registry).await?;
-        let local_peer_id = *swarm.local_peer_id();
+        // Boot nodes stay dialable, so that the monitor finds its way back after an outage.
+        let backoff = Backoff::new(
+            dial_backoff,
+            bootnodes.iter().map(|bootnode| bootnode.peer_id).collect(),
+            registry
+                .lock()
+                .expect("nothing panics while the registry is locked")
+                .sub_registry_with_prefix(crate::METRICS_PREFIX),
+        );
+
         let metrics = Metrics::new(
             &mut registry
                 .lock()
                 .expect("nothing panics while the registry is locked"),
         );
 
+        let swarm = swarm(node_key, genesis_hash, bootnodes, &backoff, registry).await?;
+        let local_peer_id = *swarm.local_peer_id();
+
         let (commands_tx, commands_rx) = mpsc::channel(1);
-        tokio::spawn(EventLoop::new(swarm, commands_rx, metrics).run());
+        tokio::spawn(EventLoop::new(swarm, backoff, commands_rx, metrics).run());
 
         Ok(Self { commands_tx, local_peer_id })
     }
@@ -152,7 +163,7 @@ async fn swarm(
     node_key: Option<&NodeKey>,
     genesis_hash: [u8; 32],
     bootnodes: &[Bootnode],
-    dial_backoff: Duration,
+    backoff: &Backoff,
     registry: &Mutex<Registry>,
 ) -> anyhow::Result<Swarm<Behaviour>> {
     let keypair = node_key.map_or_else(Keypair::generate_ed25519, |key| key.0.clone());
@@ -163,14 +174,7 @@ async fn swarm(
     let monitor_registry = registry.sub_registry_with_prefix(crate::METRICS_PREFIX);
     let filter_metrics = dial_filter::Metrics::new(monitor_registry);
 
-    // Boot nodes stay dialable, so that the monitor finds its way back after an outage.
-    let backoff = Backoff::new(
-        dial_backoff,
-        bootnodes.iter().map(|bootnode| bootnode.peer_id).collect(),
-        monitor_registry,
-    );
-
-    let transport = transport(&keypair, &backoff, &filter_metrics, &mut registry)?;
+    let transport = transport(&keypair, backoff, &filter_metrics, &mut registry)?;
     let local_peer_id = keypair.public().to_peer_id();
     let behaviour = Behaviour {
         identify: identify(keypair.public()),
@@ -265,12 +269,12 @@ fn tcp_transport(
 
 #[cfg(test)]
 mod tests {
-    use std::{io::ErrorKind, net::TcpListener, sync::Mutex, time::Duration};
+    use std::{collections::HashSet, io::ErrorKind, net::TcpListener, sync::Mutex, time::Duration};
 
     use libp2p::{Multiaddr, futures::StreamExt, swarm::SwarmEvent};
     use prometheus_client::registry::Registry;
 
-    use super::{NodeKey, swarm};
+    use super::{Backoff, NodeKey, swarm};
 
     /// Test 1 of RFC 8032, with the peer id of its public key computed outside libp2p.
     const SECRET: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
@@ -308,11 +312,16 @@ mod tests {
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
 
+        let backoff = Backoff::new(
+            Duration::from_secs(600),
+            HashSet::new(),
+            &mut Registry::default(),
+        );
         let mut swarm = swarm(
             None,
             [0; 32],
             &[],
-            Duration::from_secs(600),
+            &backoff,
             &Mutex::new(Registry::default()),
         )
         .await
