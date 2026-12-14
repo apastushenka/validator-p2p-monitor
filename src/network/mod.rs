@@ -73,16 +73,27 @@ impl Network {
         dial_backoff: Duration,
         registry: &Mutex<Registry>,
     ) -> anyhow::Result<Self> {
-        let swarm = swarm(node_key, genesis_hash, bootnodes, dial_backoff, registry).await?;
-        let local_peer_id = *swarm.local_peer_id();
+        // Boot nodes stay dialable, so that the monitor finds its way back after an outage.
+        let backoff = Backoff::new(
+            dial_backoff,
+            bootnodes.iter().map(|bootnode| bootnode.peer_id).collect(),
+            registry
+                .lock()
+                .expect("nothing panics while the registry is locked")
+                .sub_registry_with_prefix(crate::METRICS_PREFIX),
+        );
+
         let metrics = Metrics::new(
             &mut registry
                 .lock()
                 .expect("nothing panics while the registry is locked"),
         );
 
+        let swarm = swarm(node_key, genesis_hash, bootnodes, &backoff, registry).await?;
+        let local_peer_id = *swarm.local_peer_id();
+
         let (commands_tx, commands_rx) = mpsc::channel(1);
-        tokio::spawn(EventLoop::new(swarm, commands_rx, metrics).run());
+        tokio::spawn(EventLoop::new(swarm, backoff, commands_rx, metrics).run());
 
         Ok(Self { commands_tx, local_peer_id })
     }
@@ -152,7 +163,7 @@ async fn swarm(
     node_key: Option<&NodeKey>,
     genesis_hash: [u8; 32],
     bootnodes: &[Bootnode],
-    dial_backoff: Duration,
+    backoff: &Backoff,
     registry: &Mutex<Registry>,
 ) -> anyhow::Result<Swarm<Behaviour>> {
     let keypair = node_key.map_or_else(Keypair::generate_ed25519, |key| key.0.clone());
@@ -163,14 +174,7 @@ async fn swarm(
     let monitor_registry = registry.sub_registry_with_prefix(crate::METRICS_PREFIX);
     let filter_metrics = dial_filter::Metrics::new(monitor_registry);
 
-    // Boot nodes stay dialable, so that the monitor finds its way back after an outage.
-    let backoff = Backoff::new(
-        dial_backoff,
-        bootnodes.iter().map(|bootnode| bootnode.peer_id).collect(),
-        monitor_registry,
-    );
-
-    let transport = transport(&keypair, &backoff, &filter_metrics, &mut registry)?;
+    let transport = transport(&keypair, backoff, &filter_metrics, &mut registry)?;
     let local_peer_id = keypair.public().to_peer_id();
     let behaviour = Behaviour {
         identify: identify(keypair.public()),
@@ -265,12 +269,17 @@ fn tcp_transport(
 
 #[cfg(test)]
 mod tests {
-    use std::{io::ErrorKind, net::TcpListener, sync::Mutex, time::Duration};
+    use std::{collections::HashSet, io::ErrorKind, net::TcpListener, sync::Mutex, time::Duration};
 
-    use libp2p::{Multiaddr, futures::StreamExt, swarm::SwarmEvent};
+    use libp2p::{
+        Multiaddr, PeerId, Swarm,
+        core::transport::timeout::TransportTimeoutError,
+        futures::StreamExt,
+        swarm::{SwarmEvent, dial_opts::DialOpts},
+    };
     use prometheus_client::registry::Registry;
 
-    use super::{NodeKey, swarm};
+    use super::{Backoff, Behaviour, NodeKey, Reachability, dial_error::DialFailure};
 
     /// Test 1 of RFC 8032, with the peer id of its public key computed outside libp2p.
     const SECRET: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
@@ -308,15 +317,8 @@ mod tests {
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
 
-        let mut swarm = swarm(
-            None,
-            [0; 32],
-            &[],
-            Duration::from_secs(600),
-            &Mutex::new(Registry::default()),
-        )
-        .await
-        .unwrap();
+        let backoff = backoff();
+        let mut swarm = swarm(&backoff).await;
         for address in [
             format!("/ip4/127.0.0.1/tcp/{port}"),
             format!("/ip4/127.0.0.1/tcp/{port}/ws"),
@@ -343,5 +345,75 @@ mod tests {
                 .is_err_and(|err| err.kind() == ErrorKind::WouldBlock),
             "{accepted:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_bypass_covers_every_form_of_an_address() {
+        let backoff = backoff();
+        let mut swarm = swarm(&backoff).await;
+
+        // libp2p-tcp refuses port 0 without dialing, so an address that passes the filter fails at
+        // once and never reaches the network. Unless resolv.conf sets ndots above 4, the resolver
+        // returns an IP given as a name without asking DNS.
+        let socket: Multiaddr = "/ip4/1.2.3.4/tcp/0".parse().unwrap();
+        backoff.on_dial_result::<()>(&socket, &Err(TransportTimeoutError::Timeout));
+        let addresses = [
+            "/ip4/1.2.3.4/tcp/0",
+            "/ip4/1.2.3.4/tcp/0/ws",
+            "/dns/1.2.3.4/tcp/0",
+        ];
+        let peer = PeerId::random();
+
+        for address in addresses {
+            assert_eq!(
+                dial(&mut swarm, peer, address).await,
+                Reachability::ConnectionTimeout,
+                "{address}"
+            );
+        }
+
+        let _bypass = backoff.bypass(peer);
+        for address in addresses {
+            assert_eq!(
+                dial(&mut swarm, peer, address).await,
+                Reachability::Unknown,
+                "{address}"
+            );
+        }
+    }
+
+    fn backoff() -> Backoff {
+        Backoff::new(
+            Duration::from_secs(600),
+            HashSet::new(),
+            &mut Registry::default(),
+        )
+    }
+
+    async fn swarm(backoff: &Backoff) -> Swarm<Behaviour> {
+        super::swarm(
+            None,
+            [0; 32],
+            &[],
+            backoff,
+            &Mutex::new(Registry::default()),
+        )
+        .await
+        .unwrap()
+    }
+
+    async fn dial(swarm: &mut Swarm<Behaviour>, peer: PeerId, address: &str) -> Reachability {
+        let opts = DialOpts::peer_id(peer)
+            .addresses(vec![address.parse().unwrap()])
+            .build();
+        swarm.dial(opts).unwrap();
+
+        loop {
+            if let SwarmEvent::OutgoingConnectionError { error, .. } =
+                swarm.select_next_some().await
+            {
+                return error.reachability();
+            }
+        }
     }
 }

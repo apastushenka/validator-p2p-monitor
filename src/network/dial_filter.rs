@@ -1,4 +1,4 @@
-//! A transport that dials only global IP addresses, and not those that failed recently.
+//! A transport that dials only global IP addresses and skips backed-off ones.
 //!
 //! libp2p has a global-only filter of its own, but it does not check the IP that libp2p-tcp dials.
 
@@ -33,8 +33,8 @@ impl<T> Transport<T> {
         Self { inner, backoff, metrics }
     }
 
-    /// A non-global address is refused as libp2p's global-only filter refuses it, and a recently
-    /// failed one with its reason, so that the dial error says why it was skipped.
+    /// A non-global address is refused as libp2p's global-only filter refuses it, and a backed-off
+    /// one with its reason, so that the dial error says why it was skipped.
     fn filter(&self, addr: Multiaddr) -> Result<Multiaddr, TransportError<Error>> {
         let (skip, error) = if !is_global(&addr) {
             (

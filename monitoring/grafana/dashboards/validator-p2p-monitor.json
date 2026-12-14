@@ -326,7 +326,7 @@
           "id": 8,
           "type": "timeseries",
           "title": "Addresses in dial backoff",
-          "description": "Addresses that the monitor does not dial again for one check interval after a failed dial.",
+          "description": "The number of addresses that failed to answer a dial. For one check interval after that, the DHT does not dial them again, but a check does.",
           "gridPos": { "h": 8, "w": 12, "x": 0, "y": 44 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [

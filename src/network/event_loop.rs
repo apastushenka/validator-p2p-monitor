@@ -16,24 +16,30 @@ use libp2p::{
 };
 use tokio::sync::{mpsc, oneshot};
 
-use super::{Behaviour, BehaviourEvent, Command, Progress};
+use super::{
+    Behaviour, BehaviourEvent, Command, Progress,
+    backoff::{Backoff, Bypass},
+};
 
 pub struct EventLoop {
     swarm: Swarm<Behaviour>,
+    backoff: Backoff,
     commands_rx: mpsc::Receiver<Command>,
     pending_queries: HashMap<QueryId, mpsc::UnboundedSender<Progress>>,
-    pending_probes: HashMap<ConnectionId, oneshot::Sender<Result<(), DialError>>>,
+    pending_probes: HashMap<ConnectionId, (oneshot::Sender<Result<(), DialError>>, Bypass)>,
     metrics: Metrics,
 }
 
 impl EventLoop {
     pub fn new(
         swarm: Swarm<Behaviour>,
+        backoff: Backoff,
         commands_rx: mpsc::Receiver<Command>,
         metrics: Metrics,
     ) -> Self {
         Self {
             swarm,
+            backoff,
             commands_rx,
             pending_queries: HashMap::new(),
             pending_probes: HashMap::new(),
@@ -76,6 +82,10 @@ impl EventLoop {
         addresses: Vec<Multiaddr>,
         dial_tx: oneshot::Sender<Result<(), DialError>>,
     ) {
+        // The probe dials the addresses itself, since a failure that the backoff holds can be many
+        // minutes old.
+        let bypass = self.backoff.bypass(peer_id);
+
         // Kademlia may already be connected to the peer, and the probe of the other family may be
         // dialing it.
         let opts = DialOpts::peer_id(peer_id)
@@ -86,7 +96,7 @@ impl EventLoop {
 
         match self.swarm.dial(opts) {
             Ok(()) => {
-                self.pending_probes.insert(connection_id, dial_tx);
+                self.pending_probes.insert(connection_id, (dial_tx, bypass));
             }
             // No swarm event follows a dial that fails at once.
             Err(error) => {
@@ -137,7 +147,7 @@ impl EventLoop {
     }
 
     fn finish_probe(&mut self, connection_id: ConnectionId, dialed: Result<(), DialError>) {
-        let Some(dial_tx) = self.pending_probes.remove(&connection_id) else {
+        let Some((dial_tx, _bypass)) = self.pending_probes.remove(&connection_id) else {
             return;
         };
 

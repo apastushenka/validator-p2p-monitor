@@ -1,7 +1,8 @@
-//! Addresses that failed to answer recently, which the dial filter does not dial again.
+//! Addresses that failed to answer recently, which the dial filter does not dial again unless
+//! their peer is bypassed.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, hash_map::Entry},
     fmt, io,
     net::SocketAddr,
     sync::{Arc, Mutex, MutexGuard},
@@ -49,8 +50,12 @@ impl Backoff {
     pub fn backed_off(&self, address: &Multiaddr) -> Option<BackoffReason> {
         let socket = self.tracked(address)?;
         let state = self.lock();
-        let (failed_at, reason) = state.failures.get(&socket)?;
 
+        if state.is_bypassed(address) {
+            return None;
+        }
+
+        let (failed_at, reason) = state.failures.get(&socket)?;
         if is_recent(*failed_at, self.duration, Instant::now()) {
             return Some(*reason);
         }
@@ -74,6 +79,12 @@ impl Backoff {
             }
         }
         state.sweep(now, self.duration);
+    }
+
+    /// Until the guard is dropped, the peer's addresses are not backed off. Their failures still
+    /// count.
+    pub fn bypass(&self, peer_id: PeerId) -> Bypass {
+        Bypass::new(self.clone(), peer_id)
     }
 
     fn tracked(&self, address: &Multiaddr) -> Option<SocketAddr> {
@@ -103,11 +114,31 @@ impl Collector for Backoff {
         let gauge = ConstGauge::new(addresses);
         let metric = encoder.encode_descriptor(
             "addresses",
-            "Addresses that failed to answer recently and are not dialed.",
+            "The number of addresses that failed to answer recently.",
             None,
             gauge.metric_type(),
         )?;
         gauge.encode(metric)
+    }
+}
+
+/// Bypasses of one peer can overlap, so each holds a guard of its own.
+pub struct Bypass {
+    backoff: Backoff,
+    peer_id: PeerId,
+}
+
+impl Bypass {
+    fn new(backoff: Backoff, peer_id: PeerId) -> Self {
+        backoff.lock().start_bypass(peer_id);
+
+        Self { backoff, peer_id }
+    }
+}
+
+impl Drop for Bypass {
+    fn drop(&mut self) {
+        self.backoff.lock().end_bypass(self.peer_id);
     }
 }
 
@@ -142,6 +173,7 @@ impl BackoffReason {
 
 #[derive(Debug)]
 struct State {
+    bypasses: HashMap<PeerId, usize>,
     failures: HashMap<SocketAddr, (Instant, BackoffReason)>,
     last_sweep: Instant,
 }
@@ -149,8 +181,26 @@ struct State {
 impl State {
     fn new() -> Self {
         Self {
+            bypasses: HashMap::new(),
             failures: HashMap::new(),
             last_sweep: Instant::now(),
+        }
+    }
+
+    fn is_bypassed(&self, address: &Multiaddr) -> bool {
+        peer_id(address).is_some_and(|peer| self.bypasses.contains_key(&peer))
+    }
+
+    fn start_bypass(&mut self, peer_id: PeerId) {
+        *self.bypasses.entry(peer_id).or_default() += 1;
+    }
+
+    fn end_bypass(&mut self, peer_id: PeerId) {
+        if let Entry::Occupied(mut count) = self.bypasses.entry(peer_id) {
+            *count.get_mut() -= 1;
+            if *count.get() == 0 {
+                count.remove();
+            }
         }
     }
 
@@ -229,6 +279,26 @@ mod tests {
         backoff.on_dial_result(&address, &timed_out());
         backoff.on_dial_result(&address, &Ok(()));
         assert_eq!(backoff.backed_off(&address), None);
+    }
+
+    #[tokio::test]
+    async fn a_bypassed_peer_is_not_backed_off_until_its_bypasses_end() {
+        let backoff = Backoff::new(DURATION, HashSet::new(), &mut Registry::default());
+        let peer = PeerId::random();
+        let address = multiaddr(&format!("{ADDRESS}/p2p/{peer}"));
+        let first = backoff.bypass(peer);
+        let second = backoff.bypass(peer);
+        backoff.on_dial_result(&address, &timed_out());
+        assert_eq!(backoff.backed_off(&address), None);
+
+        drop(first);
+        assert_eq!(backoff.backed_off(&address), None);
+
+        drop(second);
+        assert_eq!(
+            backoff.backed_off(&address),
+            Some(BackoffReason::ConnectionTimeout)
+        );
     }
 
     #[tokio::test(start_paused = true)]
