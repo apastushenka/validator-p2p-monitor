@@ -1,4 +1,5 @@
-//! Addresses that failed to answer recently, which the dial filter does not dial again.
+//! Addresses that failed to answer recently, which the dial filter does not dial again unless
+//! their peer is bypassed.
 
 use std::{
     collections::{HashMap, HashSet, hash_map::Entry},
@@ -113,7 +114,7 @@ impl Collector for Backoff {
         let gauge = ConstGauge::new(addresses);
         let metric = encoder.encode_descriptor(
             "addresses",
-            "Addresses that failed to answer recently and are not dialed.",
+            "Addresses that failed to answer recently.",
             None,
             gauge.metric_type(),
         )?;

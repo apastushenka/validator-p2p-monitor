@@ -77,8 +77,8 @@ The metrics are at http://127.0.0.1:8615/metrics by default:
   each family: 1 for the state of its last check, 0 for the others.
 - `validator_p2p_check_duration_seconds`: a histogram of how long a check took, with the status
   of the validator's record in the `record` label (`Found`, `Invalid`, `NotFound` or `Timeout`).
-- `validator_p2p_dial_backoff_addresses`: addresses that recently failed to answer and are not
-  dialed.
+- `validator_p2p_dial_backoff_addresses`: addresses that failed to answer a dial. For one check
+  interval after that, the DHT does not dial them again, but a check does.
 - `validator_p2p_dial_filter_skipped_total`: dials skipped before they reach the network, with the
   reason in the `reason` label (`NotGlobal` or `Backoff`).
 - `libp2p_*`: libp2p's own metrics of traffic, connections, Kademlia and identify.
