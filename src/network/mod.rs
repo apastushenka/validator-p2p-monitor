@@ -271,10 +271,15 @@ fn tcp_transport(
 mod tests {
     use std::{collections::HashSet, io::ErrorKind, net::TcpListener, sync::Mutex, time::Duration};
 
-    use libp2p::{Multiaddr, futures::StreamExt, swarm::SwarmEvent};
+    use libp2p::{
+        Multiaddr, PeerId, Swarm,
+        core::transport::timeout::TransportTimeoutError,
+        futures::StreamExt,
+        swarm::{SwarmEvent, dial_opts::DialOpts},
+    };
     use prometheus_client::registry::Registry;
 
-    use super::{Backoff, NodeKey, swarm};
+    use super::{Backoff, Behaviour, NodeKey, Reachability, dial_error::DialFailure};
 
     /// Test 1 of RFC 8032, with the peer id of its public key computed outside libp2p.
     const SECRET: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
@@ -312,20 +317,8 @@ mod tests {
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
 
-        let backoff = Backoff::new(
-            Duration::from_secs(600),
-            HashSet::new(),
-            &mut Registry::default(),
-        );
-        let mut swarm = swarm(
-            None,
-            [0; 32],
-            &[],
-            &backoff,
-            &Mutex::new(Registry::default()),
-        )
-        .await
-        .unwrap();
+        let backoff = backoff();
+        let mut swarm = swarm(&backoff).await;
         for address in [
             format!("/ip4/127.0.0.1/tcp/{port}"),
             format!("/ip4/127.0.0.1/tcp/{port}/ws"),
@@ -352,5 +345,75 @@ mod tests {
                 .is_err_and(|err| err.kind() == ErrorKind::WouldBlock),
             "{accepted:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_bypass_covers_every_form_of_an_address() {
+        let backoff = backoff();
+        let mut swarm = swarm(&backoff).await;
+
+        // libp2p-tcp refuses port 0 without dialing, so an address that passes the filter fails at
+        // once and never reaches the network. The resolver returns an IP given as a name without
+        // asking DNS.
+        let socket: Multiaddr = "/ip4/1.2.3.4/tcp/0".parse().unwrap();
+        backoff.on_dial_result::<()>(&socket, &Err(TransportTimeoutError::Timeout));
+        let addresses = [
+            "/ip4/1.2.3.4/tcp/0",
+            "/ip4/1.2.3.4/tcp/0/ws",
+            "/dns/1.2.3.4/tcp/0",
+        ];
+        let peer = PeerId::random();
+
+        for address in addresses {
+            assert_eq!(
+                dial(&mut swarm, peer, address).await,
+                Reachability::ConnectionTimeout,
+                "{address}"
+            );
+        }
+
+        let _bypass = backoff.bypass(peer);
+        for address in addresses {
+            assert_eq!(
+                dial(&mut swarm, peer, address).await,
+                Reachability::Unknown,
+                "{address}"
+            );
+        }
+    }
+
+    fn backoff() -> Backoff {
+        Backoff::new(
+            Duration::from_secs(600),
+            HashSet::new(),
+            &mut Registry::default(),
+        )
+    }
+
+    async fn swarm(backoff: &Backoff) -> Swarm<Behaviour> {
+        super::swarm(
+            None,
+            [0; 32],
+            &[],
+            backoff,
+            &Mutex::new(Registry::default()),
+        )
+        .await
+        .unwrap()
+    }
+
+    async fn dial(swarm: &mut Swarm<Behaviour>, peer: PeerId, address: &str) -> Reachability {
+        let opts = DialOpts::peer_id(peer)
+            .addresses(vec![address.parse().unwrap()])
+            .build();
+        swarm.dial(opts).unwrap();
+
+        loop {
+            if let SwarmEvent::OutgoingConnectionError { error, .. } =
+                swarm.select_next_some().await
+            {
+                return error.reachability();
+            }
+        }
     }
 }
