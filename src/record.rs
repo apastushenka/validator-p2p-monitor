@@ -29,14 +29,23 @@ pub struct DhtRecord {
 }
 
 impl DhtRecord {
-    /// Verifies each version and keeps the records that `newest` picks from those that pass.
-    pub fn decode(lookup: &RecordLookup, authority_discovery_key: &[u8; 32]) -> Self {
+    /// Verifies each version and keeps the records that `newest` picks from those that pass, each
+    /// with only its first `max_addresses` addresses.
+    pub fn decode(
+        lookup: &RecordLookup,
+        authority_discovery_key: &[u8; 32],
+        max_addresses: usize,
+    ) -> Self {
         let verified = lookup
             .versions
             .iter()
             .filter_map(|value| Record::decode(value, authority_discovery_key).ok());
 
-        let records = newest(verified);
+        let mut records = newest(verified);
+        for record in &mut records {
+            record.truncate_addresses(max_addresses);
+        }
+
         let status = RecordStatus::new(lookup, &records);
 
         Self { records, status }
@@ -145,6 +154,20 @@ impl Record {
             addresses,
             creation_time,
         })
+    }
+
+    /// As a node does with another validator's record: it takes the first addresses in the
+    /// record's order, after checking that all of them name one peer.
+    fn truncate_addresses(&mut self, max: usize) {
+        if self.addresses.len() > max {
+            tracing::debug!(
+                peer_id = %self.peer_id,
+                published = self.addresses.len(),
+                kept = max,
+                "kept only the first addresses of the record",
+            );
+            self.addresses.truncate(max);
+        }
     }
 
     fn dialable(&self, family: Family) -> impl Iterator<Item = Multiaddr> {
@@ -502,14 +525,16 @@ mod tests {
         assert_eq!(peers(&newest(records)), all);
     }
 
-    fn status(versions: Vec<Vec<u8>>, timed_out: bool, authority_key: &[u8; 32]) -> RecordStatus {
-        let lookup = RecordLookup {
+    fn lookup(versions: Vec<Vec<u8>>, timed_out: bool) -> RecordLookup {
+        RecordLookup {
             versions,
             timed_out,
             peers_answered: 0,
-        };
+        }
+    }
 
-        DhtRecord::decode(&lookup, authority_key).status()
+    fn status(versions: Vec<Vec<u8>>, timed_out: bool, authority_key: &[u8; 32]) -> RecordStatus {
+        DhtRecord::decode(&lookup(versions, timed_out), authority_key, 16).status()
     }
 
     #[test]
@@ -551,6 +576,39 @@ mod tests {
             status(Vec::new(), false, &[0; 32]),
             RecordStatus::NotFound
         ));
+    }
+
+    #[test]
+    fn addresses_past_the_limit_are_dropped_before_the_split_by_family() {
+        let (authority, authority_key, peer) = keys();
+        let ipv4 = address(&peer, "8.8.8.8");
+        let ipv6 = format!(
+            "/ip6/2001:4860:4860::8888/tcp/30333/p2p/{}",
+            peer.public().to_peer_id()
+        )
+        .parse()
+        .unwrap();
+        let value = published(&authority, &peer, &[ipv4.clone(), ipv6], None);
+
+        let record = DhtRecord::decode(&lookup(vec![value], false), &authority_key, 1);
+
+        assert_eq!(
+            record.addresses(Family::Ipv4),
+            HashMap::from([(peer.public().to_peer_id(), vec![ipv4])])
+        );
+        assert_eq!(record.addresses(Family::Ipv6), HashMap::new());
+    }
+
+    #[test]
+    fn address_past_the_limit_that_names_another_peer_rejects_the_record() {
+        let (authority, authority_key, peer) = keys();
+        let other = Keypair::generate_ed25519();
+        let addresses = [address(&peer, "8.8.8.8"), address(&other, "8.8.4.4")];
+        let value = published(&authority, &peer, &addresses, None);
+
+        let record = DhtRecord::decode(&lookup(vec![value], false), &authority_key, 1);
+
+        assert!(matches!(record.status(), RecordStatus::Invalid));
     }
 
     fn records(records: &[(PeerId, &[&str])]) -> DhtRecord {

@@ -90,7 +90,15 @@ async fn run_monitor(
         network.join().await?;
         let validator_set = chain.current_validator_set().await?;
         readiness_tx.send_replace(true);
-        monitor::run(chain, network, validator_set, interval, registry).await
+        monitor::run(
+            chain,
+            network,
+            validator_set,
+            interval,
+            usize::from(cli.max_addresses_per_record),
+            registry,
+        )
+        .await
     };
 
     tokio::select! {

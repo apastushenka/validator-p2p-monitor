@@ -33,6 +33,16 @@ pub struct Cli {
     )]
     pub check_interval_seconds: u64,
 
+    /// How many of the first addresses in a validator's record to dial, from 10 to 32. A node
+    /// takes as many from the record: 16 since polkadot-sdk stable2412, 10 before it.
+    #[arg(
+        long,
+        value_name = "COUNT",
+        default_value_t = 16,
+        value_parser = clap::value_parser!(u8).range(10..=32),
+    )]
+    pub max_addresses_per_record: u8,
+
     /// IP address that the HTTP server listens on.
     #[arg(long, value_name = "IP", default_value_t = IpAddr::V6(Ipv6Addr::UNSPECIFIED))]
     pub http_address: IpAddr,
