@@ -10,7 +10,7 @@
       "id": 1,
       "type": "stat",
       "title": "Validators",
-      "description": "The validators of the current set, how many of them the monitor has checked, and the share of the checked ones that accepted a connection at one of their published addresses.",
+      "description": "`total` is the number of validators in the current set, and `checked` is how many of them the monitor has checked. `reachable` is the share of the checked ones that accepted a connection at one of their published addresses.",
       "gridPos": { "h": 5, "w": 12, "x": 0, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
@@ -51,7 +51,7 @@
       "id": 2,
       "type": "gauge",
       "title": "Reachable validators",
-      "description": "Validators that accepted a connection at one of their published addresses. A validator reachable over both IP families counts once in \"any\", so \"any\" is not the sum of IPv4 and IPv6.",
+      "description": "Validators that accepted a connection at one of their published addresses. A validator reachable over both IP families counts once in `any`, so `any` is not the sum of `IPv4` and `IPv6`.",
       "gridPos": { "h": 5, "w": 12, "x": 12, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
@@ -93,64 +93,64 @@
     {
       "id": 3,
       "type": "timeseries",
-      "title": "Validators by state, IPv4",
-      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 5 },
+      "title": "Availability, IPv4",
+      "description": "`Total` is the number of validators in the current set, and `Checked` is how many of them the monitor has checked. The stack shows the checked validators that were `Reachable` over IPv4 and those with `NoPublicAddresses`, which had nothing to dial over IPv4. Validators whose dial failed fill the gap between the stack and `Checked`. They are shown by state in Failures, IPv4.",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (state) (validator_p2p_reachability{family=\"Ipv4\"})",
-          "legendFormat": "{{state}}"
+          "expr": "sum(validator_p2p_validators)",
+          "legendFormat": "Total"
         },
         {
           "refId": "B",
-          "expr": "sum(validator_p2p_validators) - (count(count by (account) (validator_p2p_reachability)) or vector(0))",
-          "legendFormat": "Unchecked"
-        }
-      ],
-      "transformations": [
-        { "id": "joinByField", "options": { "byField": "Time", "mode": "outer" } },
+          "expr": "count(count by (account) (validator_p2p_reachability{family=\"Ipv4\"})) or vector(0)",
+          "legendFormat": "Checked"
+        },
         {
-          "id": "organize",
-          "options": {
-            "indexByName": {
-              "Time": 0,
-              "Reachable": 1,
-              "Unchecked": 2,
-              "Unknown": 3,
-              "WrongPeerId": 4,
-              "HandshakeFailed": 5,
-              "ConnectionRefused": 6,
-              "ConnectionTimeout": 7,
-              "HostUnreachable": 8,
-              "NoPublicAddresses": 9
-            }
-          }
+          "refId": "C",
+          "expr": "sum(validator_p2p_reachability{family=\"Ipv4\", state=\"Reachable\"})",
+          "legendFormat": "Reachable"
+        },
+        {
+          "refId": "D",
+          "expr": "sum(validator_p2p_reachability{family=\"Ipv4\", state=\"NoPublicAddresses\"})",
+          "legendFormat": "NoPublicAddresses"
         }
       ],
       "options": {
-        "tooltip": { "mode": "multi" },
-        "legend": { "showLegend": true, "displayMode": "table", "placement": "right", "width": 260, "calcs": ["last"] }
+        "tooltip": { "mode": "multi" }
       },
       "fieldConfig": {
         "defaults": {
           "min": 0,
-          "custom": { "stacking": { "mode": "normal" }, "fillOpacity": 40, "lineWidth": 1, "showPoints": "never" }
+          "decimals": 0,
+          "custom": { "fillOpacity": 0, "lineWidth": 2, "showPoints": "never" }
         },
         "overrides": [
-          { "matcher": { "id": "byName", "options": "Reachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } }] },
-          { "matcher": { "id": "byName", "options": "NoPublicAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b7189" } }] },
-          { "matcher": { "id": "byName", "options": "HostUnreachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "dark-red" } }] },
-          { "matcher": { "id": "byName", "options": "ConnectionTimeout" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } }] },
-          { "matcher": { "id": "byName", "options": "ConnectionRefused" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }] },
-          { "matcher": { "id": "byName", "options": "HandshakeFailed" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "yellow" } }] },
-          { "matcher": { "id": "byName", "options": "WrongPeerId" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "purple" } }] },
-          { "matcher": { "id": "byName", "options": "Unknown" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#c4c4c4" } }] },
           {
-            "matcher": { "id": "byName", "options": "Unchecked" },
+            "matcher": { "id": "byName", "options": "Total" },
             "properties": [
-              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#1fb5ad" } },
-              { "id": "custom.fillOpacity", "value": 25 },
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#8f8f8f" } },
+              { "id": "custom.lineStyle", "value": { "fill": "dash", "dash": [10, 10] } }
+            ]
+          },
+          { "matcher": { "id": "byName", "options": "Checked" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "blue" } }] },
+          {
+            "matcher": { "id": "byName", "options": "Reachable" },
+            "properties": [
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } },
+              { "id": "custom.fillOpacity", "value": 20 },
+              { "id": "custom.stacking", "value": { "mode": "normal", "group": "states" } }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "NoPublicAddresses" },
+            "properties": [
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b7189" } },
+              { "id": "custom.fillOpacity", "value": 20 },
+              { "id": "custom.stacking", "value": { "mode": "normal", "group": "states" } },
               { "id": "custom.lineWidth", "value": 0 }
             ]
           }
@@ -158,68 +158,142 @@
       }
     },
     {
-      "id": 10,
+      "id": 14,
       "type": "timeseries",
-      "title": "Validators by state, IPv6",
-      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 14 },
+      "title": "Failures, IPv4",
+      "description": "Validators whose last IPv4 check failed, by state. A state that no validator had in the selected time range is not shown. The Last check panel describes the states.",
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 5 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (state) (validator_p2p_reachability{family=\"Ipv6\"})",
+          "expr": "sum by (state) (validator_p2p_reachability{family=\"Ipv4\", state!~\"Reachable|NoPublicAddresses\"})",
           "legendFormat": "{{state}}"
-        },
-        {
-          "refId": "B",
-          "expr": "sum(validator_p2p_validators) - (count(count by (account) (validator_p2p_reachability)) or vector(0))",
-          "legendFormat": "Unchecked"
-        }
-      ],
-      "transformations": [
-        { "id": "joinByField", "options": { "byField": "Time", "mode": "outer" } },
-        {
-          "id": "organize",
-          "options": {
-            "indexByName": {
-              "Time": 0,
-              "Reachable": 1,
-              "Unchecked": 2,
-              "Unknown": 3,
-              "WrongPeerId": 4,
-              "HandshakeFailed": 5,
-              "ConnectionRefused": 6,
-              "ConnectionTimeout": 7,
-              "HostUnreachable": 8,
-              "NoPublicAddresses": 9
-            }
-          }
         }
       ],
       "options": {
-        "tooltip": { "mode": "multi" },
-        "legend": { "showLegend": true, "displayMode": "table", "placement": "right", "width": 260, "calcs": ["last"] }
+        "tooltip": { "mode": "multi" }
       },
       "fieldConfig": {
         "defaults": {
           "min": 0,
-          "custom": { "stacking": { "mode": "normal" }, "fillOpacity": 40, "lineWidth": 1, "showPoints": "never" }
+          "decimals": 0,
+          "custom": { "fillOpacity": 0, "lineWidth": 2, "showPoints": "never" }
         },
         "overrides": [
-          { "matcher": { "id": "byName", "options": "Reachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } }] },
-          { "matcher": { "id": "byName", "options": "NoPublicAddresses" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b7189" } }] },
-          { "matcher": { "id": "byName", "options": "HostUnreachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "dark-red" } }] },
+          { "matcher": { "id": "byName", "options": "HostUnreachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "dark-blue" } }] },
           { "matcher": { "id": "byName", "options": "ConnectionTimeout" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } }] },
           { "matcher": { "id": "byName", "options": "ConnectionRefused" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }] },
           { "matcher": { "id": "byName", "options": "HandshakeFailed" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "yellow" } }] },
           { "matcher": { "id": "byName", "options": "WrongPeerId" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "purple" } }] },
           { "matcher": { "id": "byName", "options": "Unknown" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#c4c4c4" } }] },
           {
-            "matcher": { "id": "byName", "options": "Unchecked" },
+            "matcher": { "id": "byValue", "options": { "reducer": "max", "op": "lte", "value": 0 } },
+            "properties": [{ "id": "custom.hideFrom", "value": { "legend": true, "tooltip": true, "viz": true } }]
+          }
+        ]
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Availability, IPv6",
+      "description": "`Total` is the number of validators in the current set, and `Checked` is how many of them the monitor has checked. The stack shows the checked validators that were `Reachable` over IPv6 and those with `NoPublicAddresses`, which had nothing to dial over IPv6. Validators whose dial failed fill the gap between the stack and `Checked`. They are shown by state in Failures, IPv6.",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 14 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(validator_p2p_validators)",
+          "legendFormat": "Total"
+        },
+        {
+          "refId": "B",
+          "expr": "count(count by (account) (validator_p2p_reachability{family=\"Ipv6\"})) or vector(0)",
+          "legendFormat": "Checked"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(validator_p2p_reachability{family=\"Ipv6\", state=\"Reachable\"})",
+          "legendFormat": "Reachable"
+        },
+        {
+          "refId": "D",
+          "expr": "sum(validator_p2p_reachability{family=\"Ipv6\", state=\"NoPublicAddresses\"})",
+          "legendFormat": "NoPublicAddresses"
+        }
+      ],
+      "options": {
+        "tooltip": { "mode": "multi" }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "custom": { "fillOpacity": 0, "lineWidth": 2, "showPoints": "never" }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Total" },
             "properties": [
-              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#1fb5ad" } },
-              { "id": "custom.fillOpacity", "value": 25 },
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#8f8f8f" } },
+              { "id": "custom.lineStyle", "value": { "fill": "dash", "dash": [10, 10] } }
+            ]
+          },
+          { "matcher": { "id": "byName", "options": "Checked" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "blue" } }] },
+          {
+            "matcher": { "id": "byName", "options": "Reachable" },
+            "properties": [
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } },
+              { "id": "custom.fillOpacity", "value": 20 },
+              { "id": "custom.stacking", "value": { "mode": "normal", "group": "states" } }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "NoPublicAddresses" },
+            "properties": [
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#5b7189" } },
+              { "id": "custom.fillOpacity", "value": 20 },
+              { "id": "custom.stacking", "value": { "mode": "normal", "group": "states" } },
               { "id": "custom.lineWidth", "value": 0 }
             ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Failures, IPv6",
+      "description": "Validators whose last IPv6 check failed, by state. A state that no validator had in the selected time range is not shown. The Last check panel describes the states.",
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 14 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (state) (validator_p2p_reachability{family=\"Ipv6\", state!~\"Reachable|NoPublicAddresses\"})",
+          "legendFormat": "{{state}}"
+        }
+      ],
+      "options": {
+        "tooltip": { "mode": "multi" }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "custom": { "fillOpacity": 0, "lineWidth": 2, "showPoints": "never" }
+        },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "HostUnreachable" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "dark-blue" } }] },
+          { "matcher": { "id": "byName", "options": "ConnectionTimeout" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } }] },
+          { "matcher": { "id": "byName", "options": "ConnectionRefused" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } }] },
+          { "matcher": { "id": "byName", "options": "HandshakeFailed" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "yellow" } }] },
+          { "matcher": { "id": "byName", "options": "WrongPeerId" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "purple" } }] },
+          { "matcher": { "id": "byName", "options": "Unknown" }, "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#c4c4c4" } }] },
+          {
+            "matcher": { "id": "byValue", "options": { "reducer": "max", "op": "lte", "value": 0 } },
+            "properties": [{ "id": "custom.hideFrom", "value": { "legend": true, "tooltip": true, "viz": true } }]
           }
         ]
       }
@@ -228,7 +302,7 @@
       "id": 4,
       "type": "table",
       "title": "Last check",
-      "description": "The state of the last check of each validator in each IP family.",
+      "description": "The last check of each validator in each IP family. A validator gets the best state among its addresses in the family. The states, best first:\n\n- `Reachable`: a connection came up.\n- `Unknown`: the dial ended before it could tell anything about the node, for example when the monitor's host has no IPv6.\n- `WrongPeerId`: a node answered, but with a peer id other than the record's.\n- `HandshakeFailed`: TCP connected, but the TLS, WebSocket, Noise or Yamux handshake failed.\n- `ConnectionRefused`: nothing listened on the port, or a firewall rejected the connection.\n- `ConnectionTimeout`: nothing answered within 10 seconds, for example when a firewall drops the connection.\n- `HostUnreachable`: a router on the way reported the host unreachable, or a firewall prohibited the connection.\n- `NoPublicAddresses`: no valid record, or no public TCP address of the family in it. Non-global IPs such as 10.0.0.1 or 127.0.0.1 do not count.",
       "gridPos": { "h": 12, "w": 24, "x": 0, "y": 23 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
@@ -260,7 +334,7 @@
                     "options": {
                       "Reachable": { "color": "green", "index": 0 },
                       "NoPublicAddresses": { "color": "#5b7189", "index": 1 },
-                      "HostUnreachable": { "color": "dark-red", "index": 2 },
+                      "HostUnreachable": { "color": "dark-blue", "index": 2 },
                       "ConnectionTimeout": { "color": "red", "index": 3 },
                       "ConnectionRefused": { "color": "orange", "index": 4 },
                       "HandshakeFailed": { "color": "yellow", "index": 5 },
@@ -279,6 +353,7 @@
       "id": 5,
       "type": "timeseries",
       "title": "Check duration",
+      "description": "How long a check of one validator took, from the DHT lookup to the last dial.",
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 35 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
@@ -299,6 +374,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "DHT record lookups per hour",
+      "description": "Lookups of validator records in the DHT per hour, by result:\n\n- `Found`: a version of the record passed verification.\n- `Invalid`: peers returned the record, but no version could be decoded and verified.\n- `NotFound`: the lookup ended in time, and no peer returned the record.\n- `Timeout`: the lookup ran out of time before any peer returned the record.",
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 35 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
@@ -355,7 +431,7 @@
           "id": 11,
           "type": "timeseries",
           "title": "Open connections",
-          "description": "The monitor's libp2p connections: those established minus those closed since it started.",
+          "description": "The number of libp2p connections the monitor has open, computed as established minus closed since it started.",
           "gridPos": { "h": 8, "w": 24, "x": 0, "y": 52 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
@@ -372,7 +448,7 @@
           "id": 12,
           "type": "timeseries",
           "title": "Connections per second",
-          "description": "Connections opened per second, drawn above zero, and closed, drawn below zero.",
+          "description": "The monitor's libp2p connections opened and closed per second, with `closed` drawn below zero.",
           "gridPos": { "h": 10, "w": 24, "x": 0, "y": 60 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
@@ -402,7 +478,7 @@
           "id": 13,
           "type": "timeseries",
           "title": "TCP dials per second",
-          "description": "TCP connection attempts by address, from DHT lookups and validator probes alike: those that went out, those that failed by reason, and those the dial filter skipped by reason. It does not see DNS lookups, the Noise and Yamux handshakes or the peer ID check.",
+          "description": "TCP connection attempts from DHT lookups and validator checks, one per address. `dialed` counts the attempts that went out, and `failed` and `skipped` are split by reason. Skipped attempts never reached the network. DNS lookups, the Noise and Yamux handshakes and the peer id check are not counted.",
           "gridPos": { "h": 10, "w": 24, "x": 0, "y": 70 },
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "targets": [
