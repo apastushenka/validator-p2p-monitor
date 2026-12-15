@@ -3,6 +3,10 @@
 Checks that the validators of a Substrate chain take p2p connections at the addresses they
 publish through authority discovery, and exports the results as Prometheus metrics.
 
+![Grafana dashboard](monitoring/grafana/dashboard.png)
+
+Polkadot, 2026-12-21.
+
 ## How it works
 
 Over the chain's RPC, the monitor reads the current validator set from `Session::Validators` and
