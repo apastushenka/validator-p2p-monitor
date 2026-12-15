@@ -28,8 +28,8 @@ The states, best first:
   connection.
 - `HostUnreachable`: a router on the way reported the host unreachable, or a firewall prohibited
   the connection.
-- `NoPublicAddresses`: no valid record, or no public TCP address of the family in it: non-global
-  IPs, such as 10.0.0.1 or 127.0.0.1, do not count.
+- `NoPublicAddresses`: no valid record, or no public TCP address of the family in it. Non-global
+  IPs such as 10.0.0.1 or 127.0.0.1 do not count.
 
 A validator that publishes only IPv4 addresses, or a DNS name that resolves only to IPv4, is
 `NoPublicAddresses` over IPv6.
