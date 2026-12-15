@@ -20,12 +20,20 @@ pub struct Check {
     pub ipv6: Reachability,
 }
 
-pub async fn run(network: Network, validator: Validator) -> anyhow::Result<Check> {
+pub async fn run(
+    network: Network,
+    validator: Validator,
+    max_addresses_per_record: usize,
+) -> anyhow::Result<Check> {
     let lookup = network
         .find_record(validator.authority_discovery_key)
         .await?;
 
-    let dht_record = DhtRecord::decode(&lookup, &validator.authority_discovery_key);
+    let dht_record = DhtRecord::decode(
+        &lookup,
+        &validator.authority_discovery_key,
+        max_addresses_per_record,
+    );
 
     let (ipv4, ipv6) = tokio::try_join!(
         reachability(&network, dht_record.addresses(Family::Ipv4)),

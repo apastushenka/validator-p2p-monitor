@@ -12,8 +12,9 @@ about once per interval, 10 minutes by default, with the checks spread evenly ac
 interval. A check:
 
 - looks up the validator's authority discovery record in the DHT and verifies its signatures;
-- dials the public TCP and WebSocket addresses in the record until a connection comes up, and
-  closes it at once;
+- dials the public TCP and WebSocket addresses among the first 16 in the record until a
+  connection comes up, and closes it at once. A node takes as many from the record, or 10 before
+  polkadot-sdk stable2412, and `--max-addresses-per-record` sets the number;
 - takes the best state among the addresses of each IP family.
 
 The states, best first:

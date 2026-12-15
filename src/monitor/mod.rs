@@ -33,6 +33,7 @@ pub async fn run(
     network: Network,
     validator_set: ValidatorSet,
     interval: Duration,
+    max_addresses_per_record: usize,
     registry: &Mutex<Registry>,
 ) -> anyhow::Result<()> {
     let ValidatorSet { session, validators } = validator_set;
@@ -69,6 +70,7 @@ pub async fn run(
                         check_task(
                             network.clone(),
                             validator,
+                            max_addresses_per_record,
                             chain.ss58_prefix(),
                             metrics.clone(),
                         ),
@@ -128,11 +130,12 @@ fn validator_set_updates(
 async fn check_task(
     network: Network,
     validator: Validator,
+    max_addresses_per_record: usize,
     ss58_prefix: u16,
     metrics: Metrics,
 ) -> anyhow::Result<Check> {
     let start = Instant::now();
-    let check = check::run(network, validator).await?;
+    let check = check::run(network, validator, max_addresses_per_record).await?;
 
     metrics
         .check_duration
