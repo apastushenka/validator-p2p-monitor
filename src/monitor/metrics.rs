@@ -103,6 +103,30 @@ impl Collector for ReportCollector {
             }
         }
 
+        let mut peer = encoder.encode_descriptor(
+            "peer",
+            "The peers that each validator's newest records name, by PeerId in the label peer_id. \
+             A validator has more than one while records without a creation time name different \
+             peers, as after a node key change.",
+            None,
+            MetricType::Info,
+        )?;
+
+        for (account, check) in &report.validators {
+            let Some(check) = check else {
+                continue;
+            };
+
+            let account = account.display(report.ss58_prefix).to_string();
+            for peer_id in &check.peer_ids {
+                let labels = PeerLabels {
+                    account: account.clone(),
+                    peer_id: peer_id.to_string(),
+                };
+                peer.encode_info(&labels)?;
+            }
+        }
+
         Ok(())
     }
 }
@@ -114,10 +138,17 @@ struct ReachabilityLabels {
     state: Reachability,
 }
 
+#[derive(EncodeLabelSet)]
+struct PeerLabels {
+    account: String,
+    peer_id: String,
+}
+
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
+    use libp2p::PeerId;
     use prometheus_client::{encoding::text::encode, registry::Registry};
     use strum::IntoEnumIterator;
     use time::OffsetDateTime;
@@ -135,8 +166,8 @@ mod tests {
         Account::Id32([index; 32])
     }
 
-    /// The samples of `reachability`, each as its labels and value.
-    fn reachability(validators: BTreeMap<Account, Option<Check>>) -> Vec<String> {
+    /// The samples of one metric, each as its labels and value.
+    fn samples(name: &str, validators: BTreeMap<Account, Option<Check>>) -> Vec<String> {
         let (_report_tx, report_rx) = watch::channel(Some(Report { ss58_prefix: 0, validators }));
         let mut registry = Registry::default();
         registry.register_collector(Box::new(ReportCollector(report_rx)));
@@ -144,7 +175,7 @@ mod tests {
         let mut text = String::new();
         encode(&mut text, &registry).unwrap();
         text.lines()
-            .filter_map(|line| line.strip_prefix("reachability"))
+            .filter_map(|line| line.strip_prefix(name))
             .map(str::to_owned)
             .collect()
     }
@@ -155,12 +186,13 @@ mod tests {
             record: RecordStatus::Found,
             ipv4: Reachability::Reachable,
             ipv6: Reachability::NoPublicAddresses,
+            peer_ids: BTreeSet::new(),
             checked_at: OffsetDateTime::UNIX_EPOCH,
         };
-        let samples = reachability(BTreeMap::from([
-            (account(0), Some(check)),
-            (account(1), None),
-        ]));
+        let samples = samples(
+            "reachability",
+            BTreeMap::from([(account(0), Some(check)), (account(1), None)]),
+        );
 
         let ss58 = account(0).display(0).to_string();
         let ones: Vec<_> = samples
@@ -181,5 +213,28 @@ mod tests {
             .filter(|sample| sample.ends_with(" 0"))
             .count();
         assert_eq!(zeros, 2 * (Reachability::iter().count() - 1));
+    }
+
+    #[test]
+    fn each_peer_of_a_checked_validator_has_a_series() {
+        let peer_ids = BTreeSet::from([PeerId::random(), PeerId::random()]);
+        let check = Check {
+            record: RecordStatus::Found,
+            ipv4: Reachability::Reachable,
+            ipv6: Reachability::NoPublicAddresses,
+            peer_ids: peer_ids.clone(),
+            checked_at: OffsetDateTime::UNIX_EPOCH,
+        };
+        let samples = samples(
+            "peer_info",
+            BTreeMap::from([(account(0), Some(check)), (account(1), None)]),
+        );
+
+        let ss58 = account(0).display(0).to_string();
+        let expected: Vec<_> = peer_ids
+            .iter()
+            .map(|peer_id| format!(r#"{{account="{ss58}",peer_id="{peer_id}"}} 1"#))
+            .collect();
+        assert_eq!(samples, expected);
     }
 }

@@ -76,6 +76,9 @@ The metrics are at http://127.0.0.1:8615/metrics by default:
 - `validator_p2p_reachability`: the state of each validator's last check, labeled by `account`,
   `family` (`Ipv4` or `Ipv6`) and `state`. A checked validator has a series for every state in
   each family: 1 for the state of its last check, 0 for the others.
+- `validator_p2p_peer_info`: the peers that each validator's newest records name, labeled by
+  `account` and `peer_id`, with the value 1. A validator has more than one while records without a
+  creation time name different peers, as after a node key change.
 - `validator_p2p_check_duration_seconds`: a histogram of how long a check took, with the status
   of the validator's record in the `record` label (`Found`, `Invalid`, `NotFound` or `Timeout`).
 - `validator_p2p_dial_backoff_addresses`: the number of addresses that failed to answer a dial.

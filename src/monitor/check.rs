@@ -1,8 +1,11 @@
 //! One check of one validator: what the monitor finds out about it in one go. For now that is
-//! whether it published a valid record in the DHT, and whether it takes connections at the
-//! addresses it publishes in each IP family.
+//! whether it published a valid record in the DHT and which peers the record names, and whether it
+//! takes connections at the addresses it publishes in each IP family.
 
-use std::{cmp, collections::HashMap};
+use std::{
+    cmp,
+    collections::{BTreeSet, HashMap},
+};
 
 use libp2p::{Multiaddr, PeerId};
 use time::OffsetDateTime;
@@ -19,6 +22,7 @@ pub struct Check {
     pub record: RecordStatus,
     pub ipv4: Reachability,
     pub ipv6: Reachability,
+    pub peer_ids: BTreeSet<PeerId>,
     pub checked_at: OffsetDateTime,
 }
 
@@ -55,6 +59,7 @@ pub async fn run(
         record: dht_record.status(),
         ipv4,
         ipv6,
+        peer_ids: dht_record.peer_ids(),
         checked_at: OffsetDateTime::now_utc(),
     })
 }

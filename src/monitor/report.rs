@@ -48,6 +48,8 @@ impl Report {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use time::OffsetDateTime;
 
     use super::Report;
@@ -75,6 +77,7 @@ mod tests {
             record: RecordStatus::Found,
             ipv4: Reachability::Reachable,
             ipv6: Reachability::NoPublicAddresses,
+            peer_ids: BTreeSet::new(),
             checked_at: OffsetDateTime::UNIX_EPOCH,
         }
     }

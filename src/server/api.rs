@@ -96,7 +96,7 @@ impl From<&Report> for ValidatorSet {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use serde_json::json;
     use time::OffsetDateTime;
@@ -117,6 +117,7 @@ mod tests {
             record: RecordStatus::Found,
             ipv4: Reachability::Reachable,
             ipv6: Reachability::NoPublicAddresses,
+            peer_ids: BTreeSet::new(),
             checked_at: OffsetDateTime::from_unix_timestamp_nanos(1_797_405_888_500_000_000)
                 .unwrap(),
         };
