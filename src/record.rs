@@ -12,6 +12,7 @@ use libp2p::{Multiaddr, PeerId, identity::PublicKey};
 use parity_scale_codec::Decode;
 use prometheus_client::encoding::EncodeLabelValue;
 use prost::Message;
+use serde::Serialize;
 
 use crate::{
     address::{self, Family},
@@ -69,7 +70,7 @@ impl DhtRecord {
     }
 }
 
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, EncodeLabelValue, strum::EnumIter)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, EncodeLabelValue, Serialize, strum::EnumIter)]
 pub enum RecordStatus {
     /// A version passed verification, even if the lookup then ran out of time.
     Found,

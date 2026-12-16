@@ -1,12 +1,13 @@
-//! The HTTP API, which for now only tells whether the monitor is alive and whether it is ready.
+//! The HTTP API: whether the monitor is alive and ready, and the last check of each validator.
 
 use std::net::SocketAddr;
 
 use anyhow::Context;
-use axum::{Router, extract::State, http::StatusCode, routing::get};
+use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
+use serde::Serialize;
 use tokio::{net::TcpListener, sync::watch};
 
-use crate::monitor::Report;
+use crate::{monitor::Report, network::Reachability, record::RecordStatus};
 
 pub async fn serve(
     address: SocketAddr,
@@ -28,6 +29,7 @@ fn router(report_rx: watch::Receiver<Option<Report>>) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/health/readiness", get(readiness))
+        .route("/validators", get(validators))
         .with_state(report_rx)
 }
 
@@ -42,5 +44,96 @@ async fn readiness(State(report_rx): State<watch::Receiver<Option<Report>>>) -> 
         StatusCode::OK
     } else {
         StatusCode::SERVICE_UNAVAILABLE
+    }
+}
+
+async fn validators(
+    State(report_rx): State<watch::Receiver<Option<Report>>>,
+) -> Result<Json<ValidatorSet>, StatusCode> {
+    let report = report_rx.borrow();
+    if let Some(report) = report.as_ref() {
+        Ok(Json(ValidatorSet::from(report)))
+    } else {
+        Err(StatusCode::SERVICE_UNAVAILABLE)
+    }
+}
+
+#[derive(Serialize)]
+struct ValidatorSet {
+    validators: Vec<Validator>,
+}
+
+#[derive(Serialize)]
+struct Validator {
+    account: String,
+    record: Option<RecordStatus>,
+    ipv4: Option<Reachability>,
+    ipv6: Option<Reachability>,
+}
+
+impl From<&Report> for ValidatorSet {
+    fn from(report: &Report) -> Self {
+        let validators = report
+            .validators
+            .iter()
+            .map(|(account, check)| Validator {
+                account: account.display(report.ss58_prefix).to_string(),
+                record: check.as_ref().map(|check| check.record),
+                ipv4: check.as_ref().map(|check| check.ipv4),
+                ipv6: check.as_ref().map(|check| check.ipv6),
+            })
+            .collect();
+
+        Self { validators }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use serde_json::json;
+
+    use super::ValidatorSet;
+    use crate::{
+        account::Account,
+        monitor::{Check, Report},
+        network::Reachability,
+        record::RecordStatus,
+    };
+
+    #[test]
+    fn unchecked_validator_comes_with_nulls() {
+        let checked = Account::Id32([0; 32]);
+        let unchecked = Account::Id32([1; 32]);
+        let check = Check {
+            record: RecordStatus::Found,
+            ipv4: Reachability::Reachable,
+            ipv6: Reachability::NoPublicAddresses,
+        };
+        let report = Report {
+            ss58_prefix: 0,
+            validators: BTreeMap::from([(checked, Some(check)), (unchecked, None)]),
+        };
+
+        assert_eq!(
+            serde_json::to_value(ValidatorSet::from(&report)).unwrap(),
+            json!({
+                "validators": [
+                    {
+                        "account": checked.display(0).to_string(),
+                        "record": "Found",
+                        "ipv4": "Reachable",
+                        "ipv6": "NoPublicAddresses",
+                    },
+                    {
+                        "account": unchecked.display(0).to_string(),
+                        "record": null,
+                        "ipv4": null,
+                        "ipv6": null,
+                    },
+                ]
+            })
+        );
     }
 }

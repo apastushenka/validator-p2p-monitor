@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 anyhow = { version = "1.0.105" }
-axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
 blake2 = { version = "0.10.6" }
 bs58 = { version = "0.5.1" }
 clap = { version = "4.6.9", features = ["derive"] }
@@ -24,6 +24,7 @@ parity-scale-codec = { version = "3.7.5" }
 prometheus-client = { version = "0.25.2" }
 prost = { version = "0.14.6" }
 schnorrkel = { version = "0.11.5", default-features = false, features = ["getrandom"] }
+serde = { version = "1.0.230", features = ["derive"] }
 sha2 = { version = "0.11.1" }
 strum = { version = "0.28.0", features = ["derive"] }
 subxt = { version = "0.51.1", features = ["reconnecting-rpc-client"] }
@@ -34,4 +35,5 @@ tracing = { version = "0.1.44" }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 [dev-dependencies]
+serde_json = { version = "1.0.157" }
 tokio = { version = "1.54.1", features = ["test-util"] }
