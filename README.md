@@ -87,8 +87,9 @@ The metrics are at http://127.0.0.1:8615/metrics by default:
 ## API
 
 `/validators` lists the validators of the current set with their last checks: the status of the
-record, as in the `record` label above, and the state in each IP family. A validator not checked
-yet has `null` in all three. Until the monitor reads the set, the answer is 503.
+record, as in the `record` label above, the state in each IP family, and in `checked_at` the time
+the check ended, in UTC to the second. A validator not checked yet has `null` in all four. Until
+the monitor reads the set, the answer is 503.
 
 ```json
 {
@@ -97,7 +98,8 @@ yet has `null` in all three. Until the monitor reads the set, the answer is 503.
       "account": "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
       "record": "Found",
       "ipv4": "Reachable",
-      "ipv6": "NoPublicAddresses"
+      "ipv6": "NoPublicAddresses",
+      "checked_at": "2026-12-16T07:24:48Z"
     }
   ]
 }

@@ -48,6 +48,8 @@ impl Report {
 
 #[cfg(test)]
 mod tests {
+    use time::OffsetDateTime;
+
     use super::Report;
     use crate::{
         account::Account, chain::Validator, monitor::check::Check, network::Reachability,
@@ -73,6 +75,7 @@ mod tests {
             record: RecordStatus::Found,
             ipv4: Reachability::Reachable,
             ipv6: Reachability::NoPublicAddresses,
+            checked_at: OffsetDateTime::UNIX_EPOCH,
         }
     }
 

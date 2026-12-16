@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use anyhow::Context;
 use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
 use serde::Serialize;
+use time::OffsetDateTime;
 use tokio::{net::TcpListener, sync::watch};
 
 use crate::{monitor::Report, network::Reachability, record::RecordStatus};
@@ -69,6 +70,8 @@ struct Validator {
     record: Option<RecordStatus>,
     ipv4: Option<Reachability>,
     ipv6: Option<Reachability>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    checked_at: Option<OffsetDateTime>,
 }
 
 impl From<&Report> for ValidatorSet {
@@ -81,6 +84,9 @@ impl From<&Report> for ValidatorSet {
                 record: check.as_ref().map(|check| check.record),
                 ipv4: check.as_ref().map(|check| check.ipv4),
                 ipv6: check.as_ref().map(|check| check.ipv6),
+                checked_at: check
+                    .as_ref()
+                    .map(|check| check.checked_at.truncate_to_second()),
             })
             .collect();
 
@@ -93,6 +99,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use serde_json::json;
+    use time::OffsetDateTime;
 
     use super::ValidatorSet;
     use crate::{
@@ -110,6 +117,8 @@ mod tests {
             record: RecordStatus::Found,
             ipv4: Reachability::Reachable,
             ipv6: Reachability::NoPublicAddresses,
+            checked_at: OffsetDateTime::from_unix_timestamp_nanos(1_797_405_888_500_000_000)
+                .unwrap(),
         };
         let report = Report {
             ss58_prefix: 0,
@@ -125,12 +134,14 @@ mod tests {
                         "record": "Found",
                         "ipv4": "Reachable",
                         "ipv6": "NoPublicAddresses",
+                        "checked_at": "2026-12-16T07:24:48Z",
                     },
                     {
                         "account": unchecked.display(0).to_string(),
                         "record": null,
                         "ipv4": null,
                         "ipv6": null,
+                        "checked_at": null,
                     },
                 ]
             })

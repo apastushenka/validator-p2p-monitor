@@ -29,6 +29,7 @@ sha2 = { version = "0.11.1" }
 strum = { version = "0.28.0", features = ["derive"] }
 subxt = { version = "0.51.1", features = ["reconnecting-rpc-client"] }
 thiserror = { version = "2.0.21" }
+time = { version = "0.3.55", features = ["formatting", "serde"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 tokio-util = { version = "0.7.20", features = ["join-map"] }
 tracing = { version = "0.1.44" }
