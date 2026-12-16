@@ -120,6 +120,7 @@ mod tests {
 
     use prometheus_client::{encoding::text::encode, registry::Registry};
     use strum::IntoEnumIterator;
+    use time::OffsetDateTime;
     use tokio::sync::watch;
 
     use super::ReportCollector;
@@ -154,6 +155,7 @@ mod tests {
             record: RecordStatus::Found,
             ipv4: Reachability::Reachable,
             ipv6: Reachability::NoPublicAddresses,
+            checked_at: OffsetDateTime::UNIX_EPOCH,
         };
         let samples = reachability(BTreeMap::from([
             (account(0), Some(check)),

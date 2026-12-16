@@ -5,6 +5,7 @@
 use std::{cmp, collections::HashMap};
 
 use libp2p::{Multiaddr, PeerId};
+use time::OffsetDateTime;
 
 use crate::{
     address::Family,
@@ -18,6 +19,7 @@ pub struct Check {
     pub record: RecordStatus,
     pub ipv4: Reachability,
     pub ipv6: Reachability,
+    pub checked_at: OffsetDateTime,
 }
 
 pub async fn run(
@@ -53,6 +55,7 @@ pub async fn run(
         record: dht_record.status(),
         ipv4,
         ipv6,
+        checked_at: OffsetDateTime::now_utc(),
     })
 }
 

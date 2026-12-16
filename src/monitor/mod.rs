@@ -12,9 +12,8 @@ use prometheus_client::registry::Registry;
 use tokio::{sync::watch, time::Instant};
 use tokio_util::task::JoinMap;
 
-pub use self::report::Report;
+pub use self::{check::Check, report::Report};
 use self::{
-    check::Check,
     metrics::{CheckLabels, Metrics},
     schedule::Schedule,
 };

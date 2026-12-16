@@ -35,9 +35,9 @@ The states, best first:
 A validator that publishes only IPv4 addresses, or a DNS name that resolves only to IPv4, is
 `NoPublicAddresses` over IPv6.
 
-The checks only dial out and need no open ports. The monitor's HTTP server with `/health` and
-`/health/readiness` listens on port 8080 on all interfaces by default; under Compose the address
-comes from `HTTP_ADDRESS`, 127.0.0.1 by default.
+The checks only dial out and need no open ports. The monitor's HTTP server with `/health`,
+`/health/readiness` and `/validators` listens on port 8080 on all interfaces by default; under
+Compose the address comes from `HTTP_ADDRESS`, 127.0.0.1 by default.
 
 ## Usage
 
@@ -83,6 +83,27 @@ The metrics are at http://127.0.0.1:8615/metrics by default:
 - `validator_p2p_dial_filter_skipped_total`: dials skipped before they reach the network, with the
   reason in the `reason` label (`NotGlobal` or `Backoff`).
 - `libp2p_*`: libp2p's own metrics of traffic, connections, Kademlia and identify.
+
+## API
+
+`/validators` lists the validators of the current set with their last checks: the status of the
+record, as in the `record` label above, the state in each IP family, and in `checked_at` the time
+the check ended, in UTC to the second. A validator not checked yet has `null` in all four. Until
+the monitor reads the set, the answer is 503.
+
+```json
+{
+  "validators": [
+    {
+      "account": "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+      "record": "Found",
+      "ipv4": "Reachable",
+      "ipv6": "NoPublicAddresses",
+      "checked_at": "2026-12-16T07:24:48Z"
+    }
+  ]
+}
+```
 
 ## License
 
