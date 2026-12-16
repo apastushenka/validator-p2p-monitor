@@ -2,7 +2,7 @@
 //! to, and which of its addresses to dial in each IP family, without the network.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -67,6 +67,11 @@ impl DhtRecord {
             })
             .unique()
             .into_group_map()
+    }
+
+    /// Also the peers whose records have no address to dial.
+    pub fn peer_ids(&self) -> BTreeSet<PeerId> {
+        self.records.iter().map(|record| record.peer_id).collect()
     }
 }
 
@@ -285,7 +290,7 @@ mod schema {
 #[cfg(test)]
 mod tests {
     use std::{
-        collections::HashMap,
+        collections::{BTreeSet, HashMap},
         time::{Duration, UNIX_EPOCH},
     };
 
@@ -737,5 +742,17 @@ mod tests {
                 (new, &["/ip4/8.8.4.4/tcp/30333"]),
             ])
         );
+    }
+
+    #[test]
+    fn each_peer_comes_once_even_without_dialable_addresses() {
+        let (old, new) = (PeerId::random(), PeerId::random());
+        let records = records(&[
+            (old, &["/ip4/10.0.0.1/tcp/30333"]),
+            (new, &["/ip4/8.8.8.8/tcp/30333"]),
+            (new, &["/ip4/8.8.4.4/tcp/30333"]),
+        ]);
+
+        assert_eq!(records.peer_ids(), BTreeSet::from([old, new]));
     }
 }
