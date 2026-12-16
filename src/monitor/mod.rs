@@ -12,10 +12,10 @@ use prometheus_client::registry::Registry;
 use tokio::{sync::watch, time::Instant};
 use tokio_util::task::JoinMap;
 
+pub use self::report::Report;
 use self::{
     check::Check,
     metrics::{CheckLabels, Metrics},
-    report::Report,
     schedule::Schedule,
 };
 use crate::{
@@ -34,10 +34,11 @@ pub async fn run(
     validator_set: ValidatorSet,
     interval: Duration,
     max_addresses_per_record: usize,
+    report_tx: watch::Sender<Option<Report>>,
     registry: &Mutex<Registry>,
 ) -> anyhow::Result<()> {
     let ValidatorSet { session, validators } = validator_set;
-    let report_tx = watch::Sender::new(Report::new(chain.ss58_prefix(), &validators));
+    report_tx.send_replace(Some(Report::new(chain.ss58_prefix(), &validators)));
 
     let mut validator_set_updates = pin!(validator_set_updates(&chain, session, interval));
 
@@ -80,10 +81,18 @@ pub async fn run(
             Some((account, finished)) = checks.join_next() => {
                 let check = finished??;
 
-                report_tx.send_modify(|report| report.set_check(account, check));
+                report_tx.send_modify(|report| {
+                    if let Some(report) = report {
+                        report.set_check(account, check);
+                    }
+                });
             }
             Some(validator_set) = validator_set_updates.next() => {
-                report_tx.send_modify(|report| report.update(&validator_set.validators));
+                report_tx.send_modify(|report| {
+                    if let Some(report) = report {
+                        report.update(&validator_set.validators);
+                    }
+                });
 
                 let (added, removed) = schedule.update(validator_set.validators);
                 tracing::info!(

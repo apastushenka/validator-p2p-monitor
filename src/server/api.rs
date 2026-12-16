@@ -6,9 +6,11 @@ use anyhow::Context;
 use axum::{Router, extract::State, http::StatusCode, routing::get};
 use tokio::{net::TcpListener, sync::watch};
 
+use crate::monitor::Report;
+
 pub async fn serve(
     address: SocketAddr,
-    readiness_rx: watch::Receiver<bool>,
+    report_rx: watch::Receiver<Option<Report>>,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> anyhow::Result<()> {
     let listener = TcpListener::bind(address)
@@ -16,17 +18,17 @@ pub async fn serve(
         .with_context(|| format!("failed to listen on {address}"))?;
     tracing::info!(%address, "serving the API");
 
-    axum::serve(listener, router(readiness_rx))
+    axum::serve(listener, router(report_rx))
         .with_graceful_shutdown(shutdown)
         .await
         .context("the API server failed")
 }
 
-fn router(readiness_rx: watch::Receiver<bool>) -> Router {
+fn router(report_rx: watch::Receiver<Option<Report>>) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/health/readiness", get(readiness))
-        .with_state(readiness_rx)
+        .with_state(report_rx)
 }
 
 /// OK for as long as the server answers: a fatal error stops the whole monitor.
@@ -34,9 +36,9 @@ async fn health() -> StatusCode {
     StatusCode::OK
 }
 
-/// Ready once the monitor has joined the DHT and read the validator set.
-async fn readiness(State(readiness_rx): State<watch::Receiver<bool>>) -> StatusCode {
-    if *readiness_rx.borrow() {
+/// Ready once the monitor has joined the DHT and read the validator set: then the report appears.
+async fn readiness(State(report_rx): State<watch::Receiver<Option<Report>>>) -> StatusCode {
+    if report_rx.borrow().is_some() {
         StatusCode::OK
     } else {
         StatusCode::SERVICE_UNAVAILABLE
