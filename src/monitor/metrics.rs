@@ -23,7 +23,7 @@ pub struct Metrics {
 }
 
 impl Metrics {
-    pub fn new(registry: &mut Registry, report_rx: watch::Receiver<Report>) -> Self {
+    pub fn new(registry: &mut Registry, report_rx: watch::Receiver<Option<Report>>) -> Self {
         // Up to minutes: the lookup may run to its 60 s timeout, and the dials follow one by one.
         let check_duration = Family::<CheckLabels, Histogram>::new_with_constructor(|| {
             Histogram::new(exponential_buckets(0.5, 2.0, 10))
@@ -53,11 +53,14 @@ pub struct CheckLabels {
 
 /// Reads the report at each scrape, so that the series follow the set and the last checks.
 #[derive(Debug)]
-struct ReportCollector(watch::Receiver<Report>);
+struct ReportCollector(watch::Receiver<Option<Report>>);
 
 impl Collector for ReportCollector {
     fn encode(&self, mut encoder: DescriptorEncoder) -> Result<(), fmt::Error> {
         let report = self.0.borrow();
+        let Some(report) = report.as_ref() else {
+            return Ok(());
+        };
 
         let validators = ConstGauge::new(report.validators.len());
         let metric = encoder.encode_descriptor(
@@ -133,7 +136,7 @@ mod tests {
 
     /// The samples of `reachability`, each as its labels and value.
     fn reachability(validators: BTreeMap<Account, Option<Check>>) -> Vec<String> {
-        let (_report_tx, report_rx) = watch::channel(Report { ss58_prefix: 0, validators });
+        let (_report_tx, report_rx) = watch::channel(Some(Report { ss58_prefix: 0, validators }));
         let mut registry = Registry::default();
         registry.register_collector(Box::new(ReportCollector(report_rx)));
 
