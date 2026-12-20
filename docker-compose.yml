@@ -11,6 +11,7 @@ services:
       ${NODE_KEY:+--node-key ${NODE_KEY}}
       ${CHECK_INTERVAL_SECONDS:+--check-interval-seconds ${CHECK_INTERVAL_SECONDS}}
       ${MAX_ADDRESSES_PER_RECORD:+--max-addresses-per-record ${MAX_ADDRESSES_PER_RECORD}}
+      ${METRICS_ADDRESS:+--metrics-address ${METRICS_ADDRESS}}
     environment:
       RUST_LOG: ${RUST_LOG:-}
     restart: unless-stopped

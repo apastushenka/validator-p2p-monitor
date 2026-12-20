@@ -69,7 +69,8 @@ cargo run --release -- --rpc <URL> --bootnodes <ADDR>...
 
 ## Metrics
 
-The metrics are at http://127.0.0.1:8615/metrics by default:
+The metrics are at http://127.0.0.1:8615/metrics by default, or at the address from
+`METRICS_ADDRESS` under Compose:
 
 - `validator_p2p_validators`: the number of validators in the current set, including those not
   checked yet.
