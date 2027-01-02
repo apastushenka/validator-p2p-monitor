@@ -20,6 +20,7 @@ use self::{
 use crate::{
     chain::{Chain, Validator, ValidatorSet},
     network::Network,
+    record::RecordStatusKind,
 };
 
 /// The longest the session goes unread. Half the check interval keeps a change of the set from
@@ -147,7 +148,9 @@ async fn check_task(
 
     metrics
         .check_duration
-        .get_or_create(&CheckLabels { record: check.record })
+        .get_or_create(&CheckLabels {
+            record: RecordStatusKind::from(&check.record),
+        })
         .observe(start.elapsed().as_secs_f64());
 
     Ok(check)

@@ -2,10 +2,7 @@
 //! whether it published a valid record in the DHT and which peers the record names, and whether it
 //! takes connections at the addresses it publishes in each IP family.
 
-use std::{
-    cmp,
-    collections::{BTreeSet, HashMap},
-};
+use std::{cmp, collections::HashMap};
 
 use libp2p::{Multiaddr, PeerId};
 use time::OffsetDateTime;
@@ -14,7 +11,7 @@ use crate::{
     address::Family,
     chain::Validator,
     network::{Network, Reachability},
-    record::{DhtRecord, RecordStatus},
+    record::{DhtRecord, RecordStatus, RecordStatusKind},
 };
 
 #[derive(Debug)]
@@ -22,7 +19,6 @@ pub struct Check {
     pub record: RecordStatus,
     pub ipv4: Reachability,
     pub ipv6: Reachability,
-    pub peer_ids: BTreeSet<PeerId>,
     pub checked_at: OffsetDateTime,
 }
 
@@ -46,8 +42,9 @@ pub async fn run(
         reachability(&network, dht_record.addresses(Family::Ipv6)),
     )?;
 
+    let record = dht_record.status();
     tracing::info!(
-        outcome = ?dht_record.status(),
+        outcome = ?RecordStatusKind::from(&record),
         versions = lookup.versions.len(),
         peers_answered = lookup.peers_answered,
         ?ipv4,
@@ -56,10 +53,9 @@ pub async fn run(
     );
 
     Ok(Check {
-        record: dht_record.status(),
+        record,
         ipv4,
         ipv6,
-        peer_ids: dht_record.peer_ids(),
         checked_at: OffsetDateTime::now_utc(),
     })
 }

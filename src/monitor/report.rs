@@ -74,10 +74,9 @@ mod tests {
 
     fn check() -> Check {
         Check {
-            record: RecordStatus::Found,
+            record: RecordStatus::Found { peer_ids: BTreeSet::new() },
             ipv4: Reachability::Reachable,
             ipv6: Reachability::NoPublicAddresses,
-            peer_ids: BTreeSet::new(),
             checked_at: OffsetDateTime::UNIX_EPOCH,
         }
     }
