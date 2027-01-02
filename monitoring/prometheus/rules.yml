@@ -1,0 +1,6 @@
+groups:
+  - name: validator-p2p-monitor
+    rules:
+      - alert: MonitorDown
+        expr: up{job="validator-p2p-monitor"} == 0 or absent(up{job="validator-p2p-monitor"})
+        for: 5m
