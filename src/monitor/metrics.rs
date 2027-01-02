@@ -14,8 +14,12 @@ use prometheus_client::{
 use strum::IntoEnumIterator;
 use tokio::sync::watch;
 
-use super::report::Report;
-use crate::{address, network::Reachability, record::RecordStatus};
+use super::{check::Check, report::Report};
+use crate::{
+    address,
+    network::Reachability,
+    record::{RecordStatus, RecordStatusKind},
+};
 
 #[derive(Clone)]
 pub struct Metrics {
@@ -29,7 +33,7 @@ impl Metrics {
             Histogram::new(exponential_buckets(0.5, 2.0, 10))
         });
         // Every status shows from the start, rather than after its first check.
-        for record in RecordStatus::iter() {
+        for record in RecordStatusKind::iter() {
             check_duration.get_or_create_owned(&CheckLabels { record });
         }
 
@@ -48,7 +52,7 @@ impl Metrics {
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
 pub struct CheckLabels {
-    pub record: RecordStatus,
+    pub record: RecordStatusKind,
 }
 
 /// Reads the report at each scrape, so that the series follow the set and the last checks.
@@ -113,12 +117,16 @@ impl Collector for ReportCollector {
         )?;
 
         for (account, check) in &report.validators {
-            let Some(check) = check else {
+            let Some(Check {
+                record: RecordStatus::Found { peer_ids },
+                ..
+            }) = check
+            else {
                 continue;
             };
 
             let account = account.display(report.ss58_prefix).to_string();
-            for peer_id in &check.peer_ids {
+            for peer_id in peer_ids {
                 let labels = PeerLabels {
                     account: account.clone(),
                     peer_id: peer_id.to_string(),
@@ -183,10 +191,9 @@ mod tests {
     #[test]
     fn last_state_is_one_and_the_others_zero() {
         let check = Check {
-            record: RecordStatus::Found,
+            record: RecordStatus::Found { peer_ids: BTreeSet::new() },
             ipv4: Reachability::Reachable,
             ipv6: Reachability::NoPublicAddresses,
-            peer_ids: BTreeSet::new(),
             checked_at: OffsetDateTime::UNIX_EPOCH,
         };
         let samples = samples(
@@ -219,10 +226,9 @@ mod tests {
     fn each_peer_of_a_checked_validator_has_a_series() {
         let peer_ids = BTreeSet::from([PeerId::random(), PeerId::random()]);
         let check = Check {
-            record: RecordStatus::Found,
+            record: RecordStatus::Found { peer_ids: peer_ids.clone() },
             ipv4: Reachability::Reachable,
             ipv6: Reachability::NoPublicAddresses,
-            peer_ids: peer_ids.clone(),
             checked_at: OffsetDateTime::UNIX_EPOCH,
         };
         let samples = samples(

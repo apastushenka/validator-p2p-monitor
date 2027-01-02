@@ -8,7 +8,7 @@ use serde::Serialize;
 use time::OffsetDateTime;
 use tokio::{net::TcpListener, sync::watch};
 
-use crate::{monitor::Report, network::Reachability, record::RecordStatus};
+use crate::{monitor::Report, network::Reachability, record::RecordStatusKind};
 
 pub async fn serve(
     address: SocketAddr,
@@ -67,7 +67,7 @@ struct ValidatorSet {
 #[derive(Serialize)]
 struct Validator {
     account: String,
-    record: Option<RecordStatus>,
+    record: Option<RecordStatusKind>,
     ipv4: Option<Reachability>,
     ipv6: Option<Reachability>,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -81,7 +81,9 @@ impl From<&Report> for ValidatorSet {
             .iter()
             .map(|(account, check)| Validator {
                 account: account.display(report.ss58_prefix).to_string(),
-                record: check.as_ref().map(|check| check.record),
+                record: check
+                    .as_ref()
+                    .map(|check| RecordStatusKind::from(&check.record)),
                 ipv4: check.as_ref().map(|check| check.ipv4),
                 ipv6: check.as_ref().map(|check| check.ipv6),
                 checked_at: check
@@ -114,10 +116,9 @@ mod tests {
         let checked = Account::Id32([0; 32]);
         let unchecked = Account::Id32([1; 32]);
         let check = Check {
-            record: RecordStatus::Found,
+            record: RecordStatus::Found { peer_ids: BTreeSet::new() },
             ipv4: Reachability::Reachable,
             ipv6: Reachability::NoPublicAddresses,
-            peer_ids: BTreeSet::new(),
             checked_at: OffsetDateTime::from_unix_timestamp_nanos(1_797_405_888_500_000_000)
                 .unwrap(),
         };

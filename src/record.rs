@@ -24,16 +24,16 @@ use crate::{
 const SIGNING_CONTEXT: &[u8] = b"substrate";
 
 /// A validator's record as one lookup found it: the newest of the versions that pass verification.
-pub struct DhtRecord {
+pub struct DhtRecord<'a> {
+    lookup: &'a RecordLookup,
     records: Vec<Record>,
-    status: RecordStatus,
 }
 
-impl DhtRecord {
+impl<'a> DhtRecord<'a> {
     /// Verifies each version and keeps the records that `newest` picks from those that pass, each
     /// with only its first `max_addresses` addresses.
     pub fn decode(
-        lookup: &RecordLookup,
+        lookup: &'a RecordLookup,
         authority_discovery_key: &[u8; 32],
         max_addresses: usize,
     ) -> Self {
@@ -47,13 +47,21 @@ impl DhtRecord {
             record.truncate_addresses(max_addresses);
         }
 
-        let status = RecordStatus::new(lookup, &records);
-
-        Self { records, status }
+        Self { lookup, records }
     }
 
     pub fn status(&self) -> RecordStatus {
-        self.status
+        if !self.records.is_empty() {
+            RecordStatus::Found {
+                peer_ids: self.records.iter().map(|record| record.peer_id).collect(),
+            }
+        } else if !self.lookup.versions.is_empty() {
+            RecordStatus::Invalid
+        } else if self.lookup.timed_out {
+            RecordStatus::Timeout
+        } else {
+            RecordStatus::NotFound
+        }
     }
 
     /// Grouped by peer: after a node key change, records without a creation time name both peers.
@@ -68,37 +76,23 @@ impl DhtRecord {
             .unique()
             .into_group_map()
     }
-
-    /// Also the peers whose records have no address to dial.
-    pub fn peer_ids(&self) -> BTreeSet<PeerId> {
-        self.records.iter().map(|record| record.peer_id).collect()
-    }
 }
 
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, EncodeLabelValue, Serialize, strum::EnumIter)]
+#[derive(Debug, PartialEq, strum::EnumDiscriminants)]
+#[strum_discriminants(
+    name(RecordStatusKind),
+    derive(Hash, EncodeLabelValue, Serialize, strum::EnumIter)
+)]
 pub enum RecordStatus {
-    /// A version passed verification, even if the lookup then ran out of time.
-    Found,
+    /// A version passed verification, even if the lookup then ran out of time. `peer_ids` also has
+    /// the peers with no address to dial.
+    Found { peer_ids: BTreeSet<PeerId> },
     /// Peers returned the record, but no version could be decoded and verified.
     Invalid,
     /// The lookup ended in time, and no peer returned the record.
     NotFound,
     /// The lookup ran out of time before any peer returned the record.
     Timeout,
-}
-
-impl RecordStatus {
-    fn new(lookup: &RecordLookup, records: &[Record]) -> Self {
-        if !records.is_empty() {
-            Self::Found
-        } else if !lookup.versions.is_empty() {
-            Self::Invalid
-        } else if lookup.timed_out {
-            Self::Timeout
-        } else {
-            Self::NotFound
-        }
-    }
 }
 
 /// The records with the latest creation time, each once. The node counts a record without a time
@@ -550,7 +544,7 @@ mod tests {
 
         assert!(matches!(
             status(vec![value], true, &authority_key),
-            RecordStatus::Found
+            RecordStatus::Found { .. }
         ));
     }
 
@@ -596,7 +590,8 @@ mod tests {
         .unwrap();
         let value = published(&authority, &peer, &[ipv4.clone(), ipv6], None);
 
-        let record = DhtRecord::decode(&lookup(vec![value], false), &authority_key, 1);
+        let lookup = lookup(vec![value], false);
+        let record = DhtRecord::decode(&lookup, &authority_key, 1);
 
         assert_eq!(
             record.addresses(Family::Ipv4),
@@ -612,23 +607,29 @@ mod tests {
         let addresses = [address(&peer, "8.8.8.8"), address(&other, "8.8.4.4")];
         let value = published(&authority, &peer, &addresses, None);
 
-        let record = DhtRecord::decode(&lookup(vec![value], false), &authority_key, 1);
+        let lookup = lookup(vec![value], false);
+        let record = DhtRecord::decode(&lookup, &authority_key, 1);
 
         assert!(matches!(record.status(), RecordStatus::Invalid));
     }
 
-    fn records(records: &[(PeerId, &[&str])]) -> DhtRecord {
-        DhtRecord {
-            records: records
-                .iter()
-                .map(|(peer_id, addresses)| Record {
-                    peer_id: *peer_id,
-                    addresses: multiaddrs(addresses),
-                    creation_time: None,
-                })
-                .collect(),
-            status: RecordStatus::Found,
-        }
+    fn records(records: &[(PeerId, &[&str])]) -> DhtRecord<'static> {
+        static LOOKUP: RecordLookup = RecordLookup {
+            versions: Vec::new(),
+            timed_out: false,
+            peers_answered: 0,
+        };
+
+        let records = records
+            .iter()
+            .map(|(peer_id, addresses)| Record {
+                peer_id: *peer_id,
+                addresses: multiaddrs(addresses),
+                creation_time: None,
+            })
+            .collect();
+
+        DhtRecord { lookup: &LOOKUP, records }
     }
 
     fn dialable(peers: &[(PeerId, &[&str])]) -> HashMap<PeerId, Vec<Multiaddr>> {
@@ -753,6 +754,7 @@ mod tests {
             (new, &["/ip4/8.8.4.4/tcp/30333"]),
         ]);
 
-        assert_eq!(records.peer_ids(), BTreeSet::from([old, new]));
+        let peer_ids = BTreeSet::from([old, new]);
+        assert_eq!(records.status(), RecordStatus::Found { peer_ids });
     }
 }
