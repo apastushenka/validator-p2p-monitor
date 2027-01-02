@@ -117,7 +117,10 @@ mod tests {
         let unchecked = Account::Id32([1; 32]);
         let check = Check {
             record: RecordStatus::Found { peer_ids: BTreeSet::new() },
-            ipv4: Reachability::Reachable { peer_id: PeerId::random() },
+            ipv4: Reachability::Reachable {
+                peer_id: PeerId::random(),
+                agent_version: None,
+            },
             ipv6: Reachability::NoPublicAddresses,
             checked_at: OffsetDateTime::from_unix_timestamp_nanos(1_797_405_888_500_000_000)
                 .unwrap(),

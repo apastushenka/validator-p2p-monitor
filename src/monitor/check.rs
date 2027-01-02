@@ -1,6 +1,6 @@
 //! One check of one validator: what the monitor finds out about it in one go. For now that is
-//! whether it published a valid record in the DHT and which peers the record names, and whether it
-//! takes connections at the addresses it publishes in each IP family.
+//! whether it published a valid record in the DHT and which peers the record names, whether it takes
+//! connections at the addresses it publishes in each IP family, and its node's agent version.
 
 use std::collections::HashMap;
 

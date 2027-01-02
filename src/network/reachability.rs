@@ -28,8 +28,12 @@ pub enum Reachability {
     WrongPeerId,
     /// The dial ended before it could tell anything about the node.
     Unknown,
-    /// A connection came up at some address.
-    Reachable { peer_id: PeerId },
+    /// A connection came up at some address. The agent version is `None` when the peer did not
+    /// identify itself.
+    Reachable {
+        peer_id: PeerId,
+        agent_version: Option<String>,
+    },
 }
 
 impl Reachability {

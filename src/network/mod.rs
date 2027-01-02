@@ -148,9 +148,12 @@ enum Command {
     Probe {
         peer_id: PeerId,
         addresses: Vec<Multiaddr>,
-        dial_tx: oneshot::Sender<Result<(), DialError>>,
+        dial_tx: oneshot::Sender<DialResult>,
     },
 }
+
+/// The info is `None` when the peer took the connection but did not identify itself.
+type DialResult = Result<Option<identify::Info>, DialError>;
 
 /// One event of a running query, as the event loop forwards it to whoever started the query.
 struct Progress {

@@ -39,7 +39,7 @@ impl Metrics {
 
         registry.register_with_unit(
             "check_duration",
-            "How long a check of one validator took, from the DHT lookup to the last dial, by the \
+            "How long a check of one validator took, with the DHT lookup and the dials, by the \
              status of the validator's record",
             Unit::Seconds,
             check_duration.clone(),
@@ -192,7 +192,10 @@ mod tests {
     fn last_state_is_one_and_the_others_zero() {
         let check = Check {
             record: RecordStatus::Found { peer_ids: BTreeSet::new() },
-            ipv4: Reachability::Reachable { peer_id: PeerId::random() },
+            ipv4: Reachability::Reachable {
+                peer_id: PeerId::random(),
+                agent_version: None,
+            },
             ipv6: Reachability::NoPublicAddresses,
             checked_at: OffsetDateTime::UNIX_EPOCH,
         };
@@ -227,7 +230,10 @@ mod tests {
         let peer_ids = BTreeSet::from([PeerId::random(), PeerId::random()]);
         let check = Check {
             record: RecordStatus::Found { peer_ids: peer_ids.clone() },
-            ipv4: Reachability::Reachable { peer_id: PeerId::random() },
+            ipv4: Reachability::Reachable {
+                peer_id: PeerId::random(),
+                agent_version: None,
+            },
             ipv6: Reachability::NoPublicAddresses,
             checked_at: OffsetDateTime::UNIX_EPOCH,
         };
