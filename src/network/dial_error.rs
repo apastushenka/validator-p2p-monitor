@@ -9,6 +9,7 @@ use libp2p::{
     swarm::DialError,
     websocket,
 };
+use strum::IntoDiscriminant;
 
 use super::{Reachability, backoff::BackoffReason, dial_filter};
 
@@ -43,7 +44,7 @@ impl DialFailure for DialError {
             Self::Transport(errors) => errors
                 .iter()
                 .map(|(_, error)| transport_error_reachability(error))
-                .max()
+                .max_by_key(Reachability::discriminant)
                 .unwrap_or(Reachability::Unknown),
             Self::WrongPeerId { .. } => Reachability::WrongPeerId,
             Self::LocalPeerId { .. }
@@ -85,7 +86,7 @@ impl<E: DialFailure> DialFailure for dns::Error<E> {
             Self::Dial(errors) => errors
                 .iter()
                 .map(DialFailure::reachability)
-                .max()
+                .max_by_key(Reachability::discriminant)
                 .unwrap_or(Reachability::Unknown),
             Self::ResolveError(error) => {
                 // The name does not exist, or it has no records of the family.
@@ -135,7 +136,7 @@ fn transport_error_reachability(error: &TransportError<io::Error>) -> Reachabili
     error
         .get_ref()
         .and_then(|error| error.downcast_ref::<Error>())
-        .map_or(Reachability::Unknown, |error| error.reachability)
+        .map_or(Reachability::Unknown, |error| error.reachability.clone())
 }
 
 #[cfg(test)]

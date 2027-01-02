@@ -11,13 +11,13 @@ use prometheus_client::{
     },
     registry::{Registry, Unit},
 };
-use strum::IntoEnumIterator;
+use strum::{IntoDiscriminant, IntoEnumIterator};
 use tokio::sync::watch;
 
 use super::{check::Check, report::Report};
 use crate::{
     address,
-    network::Reachability,
+    network::ReachabilityKind,
     record::{RecordStatus, RecordStatusKind},
 };
 
@@ -91,17 +91,17 @@ impl Collector for ReportCollector {
 
             let account = account.display(report.ss58_prefix).to_string();
             for (family, last) in [
-                (address::Family::Ipv4, check.ipv4),
-                (address::Family::Ipv6, check.ipv6),
+                (address::Family::Ipv4, &check.ipv4),
+                (address::Family::Ipv6, &check.ipv6),
             ] {
-                for state in Reachability::iter() {
+                for state in ReachabilityKind::iter() {
                     let labels = ReachabilityLabels {
                         account: account.clone(),
                         family,
                         state,
                     };
                     let metric = reachability.encode_family(&labels)?;
-                    let value = i64::from(state == last);
+                    let value = i64::from(state == last.discriminant());
                     ConstGauge::new(value).encode(metric)?;
                 }
             }
@@ -143,7 +143,7 @@ impl Collector for ReportCollector {
 struct ReachabilityLabels {
     account: String,
     family: address::Family,
-    state: Reachability,
+    state: ReachabilityKind,
 }
 
 #[derive(EncodeLabelSet)]
@@ -166,7 +166,7 @@ mod tests {
     use crate::{
         account::Account,
         monitor::{check::Check, report::Report},
-        network::Reachability,
+        network::{Reachability, ReachabilityKind},
         record::RecordStatus,
     };
 
@@ -192,7 +192,7 @@ mod tests {
     fn last_state_is_one_and_the_others_zero() {
         let check = Check {
             record: RecordStatus::Found { peer_ids: BTreeSet::new() },
-            ipv4: Reachability::Reachable,
+            ipv4: Reachability::Reachable { peer_id: PeerId::random() },
             ipv6: Reachability::NoPublicAddresses,
             checked_at: OffsetDateTime::UNIX_EPOCH,
         };
@@ -219,7 +219,7 @@ mod tests {
             .iter()
             .filter(|sample| sample.ends_with(" 0"))
             .count();
-        assert_eq!(zeros, 2 * (Reachability::iter().count() - 1));
+        assert_eq!(zeros, 2 * (ReachabilityKind::iter().count() - 1));
     }
 
     #[test]
@@ -227,7 +227,7 @@ mod tests {
         let peer_ids = BTreeSet::from([PeerId::random(), PeerId::random()]);
         let check = Check {
             record: RecordStatus::Found { peer_ids: peer_ids.clone() },
-            ipv4: Reachability::Reachable,
+            ipv4: Reachability::Reachable { peer_id: PeerId::random() },
             ipv6: Reachability::NoPublicAddresses,
             checked_at: OffsetDateTime::UNIX_EPOCH,
         };

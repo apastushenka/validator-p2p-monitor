@@ -1,12 +1,15 @@
+use libp2p::PeerId;
 use prometheus_client::encoding::EncodeLabelValue;
 use serde::Serialize;
 
 use super::backoff::BackoffReason;
 
 /// Whether a node takes connections, how far a dial to it got, or why it was not dialed. Several
-/// addresses take the greatest value among them, so the order of the variants matters.
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, EncodeLabelValue, Serialize, strum::EnumIter,
+/// addresses take the one of the greatest kind among them, so the order of the variants matters.
+#[derive(Clone, Debug, PartialEq, strum::EnumDiscriminants)]
+#[strum_discriminants(
+    name(ReachabilityKind),
+    derive(PartialOrd, Ord, EncodeLabelValue, Serialize, strum::EnumIter)
 )]
 pub enum Reachability {
     /// No valid record, or no TCP address in it to dial. An IP counts only if it is global, unlike
@@ -26,7 +29,7 @@ pub enum Reachability {
     /// The dial ended before it could tell anything about the node.
     Unknown,
     /// A connection came up at some address.
-    Reachable,
+    Reachable { peer_id: PeerId },
 }
 
 impl Reachability {

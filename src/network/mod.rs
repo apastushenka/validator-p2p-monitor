@@ -37,7 +37,7 @@ use tokio::sync::{mpsc, oneshot};
 use self::{backoff::Backoff, event_loop::EventLoop};
 pub use self::{
     dht::{Bootnode, RecordLookup},
-    reachability::Reachability,
+    reachability::{Reachability, ReachabilityKind},
 };
 
 const STOPPED: &str = "the network event loop stopped";

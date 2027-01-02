@@ -2,16 +2,17 @@
 //! whether it published a valid record in the DHT and which peers the record names, and whether it
 //! takes connections at the addresses it publishes in each IP family.
 
-use std::{cmp, collections::HashMap};
+use std::collections::HashMap;
 
 use libp2p::{Multiaddr, PeerId};
+use strum::IntoDiscriminant;
 use time::OffsetDateTime;
 
 use crate::{
     address::Family,
     chain::Validator,
     network::{Network, Reachability},
-    record::{DhtRecord, RecordStatus, RecordStatusKind},
+    record::{DhtRecord, RecordStatus},
 };
 
 #[derive(Debug)]
@@ -44,11 +45,11 @@ pub async fn run(
 
     let record = dht_record.status();
     tracing::info!(
-        outcome = ?RecordStatusKind::from(&record),
+        outcome = ?record.discriminant(),
         versions = lookup.versions.len(),
         peers_answered = lookup.peers_answered,
-        ?ipv4,
-        ?ipv6,
+        ipv4 = ?ipv4.discriminant(),
+        ipv6 = ?ipv6.discriminant(),
         "checked",
     );
 
@@ -72,8 +73,10 @@ async fn reachability(
     for (peer_id, addresses) in peers {
         let reachability = network.probe(peer_id, addresses).await?;
 
-        best = cmp::max(best, reachability);
-        if best == Reachability::Reachable {
+        if reachability.discriminant() > best.discriminant() {
+            best = reachability;
+        }
+        if matches!(best, Reachability::Reachable { .. }) {
             break;
         }
     }

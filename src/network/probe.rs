@@ -20,7 +20,7 @@ impl Network {
 
         let dialed = dial_rx.await.context(STOPPED)?;
         match dialed {
-            Ok(()) => Ok(Reachability::Reachable),
+            Ok(()) => Ok(Reachability::Reachable { peer_id }),
             Err(error) => {
                 tracing::debug!(%peer_id, %error, "probe failed");
                 Ok(error.reachability())
