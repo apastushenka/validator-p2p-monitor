@@ -63,6 +63,10 @@ With `--build`, Compose builds the image from the checkout instead of pulling it
 Grafana listens on 127.0.0.1:3000 by default. Log in as admin with the password from
 `GRAFANA_ADMIN_PASSWORD`, which defaults to admin.
 
+Prometheus [raises an alert](monitoring/prometheus/rules.yml) when the monitor stops responding or
+finds no DHT records. To send notifications, it needs
+[Alertmanager](https://prometheus.io/docs/alerting/latest/configuration/).
+
 Without Docker:
 
 ```bash
