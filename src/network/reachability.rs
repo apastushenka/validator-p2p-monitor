@@ -38,6 +38,17 @@ pub enum Reachability {
 
 impl Reachability {
     pub const MIN: Self = Self::NoPublicAddresses;
+
+    /// `None` unless this is the peer that took the connection, and it identified itself.
+    pub fn agent_version(&self, peer_id: PeerId) -> Option<&str> {
+        match self {
+            Self::Reachable {
+                peer_id: reached,
+                agent_version,
+            } if *reached == peer_id => agent_version.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 impl From<BackoffReason> for Reachability {

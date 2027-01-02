@@ -23,6 +23,14 @@ pub struct Check {
     pub checked_at: OffsetDateTime,
 }
 
+impl Check {
+    pub fn agent_version(&self, peer_id: PeerId) -> Option<&str> {
+        self.ipv4
+            .agent_version(peer_id)
+            .or_else(|| self.ipv6.agent_version(peer_id))
+    }
+}
+
 pub async fn run(
     network: Network,
     validator: Validator,
