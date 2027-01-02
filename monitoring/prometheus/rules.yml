@@ -4,6 +4,10 @@ groups:
       - alert: MonitorDown
         expr: up{job="validator-p2p-monitor"} == 0 or absent(up{job="validator-p2p-monitor"})
         for: 5m
+        annotations:
+          summary: The monitor is not responding.
       - alert: NoDhtRecordsFound
         expr: (sum(increase(validator_p2p_check_duration_seconds_count{record="Found"}[5m])) or vector(0)) == 0
         for: 30m
+        annotations:
+          summary: The monitor finds no DHT records.
