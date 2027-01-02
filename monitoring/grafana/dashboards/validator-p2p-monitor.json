@@ -302,12 +302,19 @@
       "id": 4,
       "type": "table",
       "title": "Last check",
-      "description": "The last check of each validator in each IP family. A validator gets the best state among its addresses in the family. The states, best first:\n\n- `Reachable`: a connection came up.\n- `Unknown`: the dial ended before it could tell anything about the node, for example when the monitor's host has no IPv6.\n- `WrongPeerId`: a node answered, but with a peer id other than the record's.\n- `HandshakeFailed`: TCP connected, but the TLS, WebSocket, Noise or Yamux handshake failed.\n- `ConnectionRefused`: nothing listened on the port, or a firewall rejected the connection.\n- `ConnectionTimeout`: nothing answered within 10 seconds, for example when a firewall drops the connection.\n- `HostUnreachable`: a router on the way reported the host unreachable, or a firewall prohibited the connection.\n- `NoPublicAddresses`: no valid record, or no public TCP address of the family in it. Non-global IPs such as 10.0.0.1 or 127.0.0.1 do not count.\n\nPeerId shows the peers that the validator's newest records name. A validator has more than one while records without a creation time name different peers, as after a node key change.",
+      "description": "The last check of each validator in each IP family. A validator gets the best state among its addresses in the family. The states, best first:\n\n- `Reachable`: a connection came up.\n- `Unknown`: the dial ended before it could tell anything about the node, for example when the monitor's host has no IPv6.\n- `WrongPeerId`: a node answered, but with a peer id other than the record's.\n- `HandshakeFailed`: TCP connected, but the TLS, WebSocket, Noise or Yamux handshake failed.\n- `ConnectionRefused`: nothing listened on the port, or a firewall rejected the connection.\n- `ConnectionTimeout`: nothing answered within 10 seconds, for example when a firewall drops the connection.\n- `HostUnreachable`: a router on the way reported the host unreachable, or a firewall prohibited the connection.\n- `NoPublicAddresses`: no valid record, or no public TCP address of the family in it. Non-global IPs such as 10.0.0.1 or 127.0.0.1 do not count.\n\nPeerId shows the peers that the validator's newest records name. A validator has more than one while records without a creation time name different peers, as after a node key change.\n\nName is the name that the node gave itself, from the checks of the last day, so it stays for a day after the node stops answering. A validator has more than one if its node was renamed within the day.",
       "gridPos": { "h": 12, "w": 24, "x": 0, "y": 23 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         { "refId": "A", "expr": "validator_p2p_reachability == 1", "instant": true, "range": false, "format": "table" },
-        { "refId": "B", "expr": "validator_p2p_peer_info", "instant": true, "range": false, "format": "table" }
+        { "refId": "B", "expr": "validator_p2p_peer_info", "instant": true, "range": false, "format": "table" },
+        {
+          "refId": "C",
+          "expr": "group by (account, name) (label_replace(last_over_time(validator_p2p_peer_info{agent_version!=\"\"}[1d]) and on (account) validator_p2p_reachability, \"name\", \"$1\", \"agent_version\", \"[^(]*\\\\((.*?)\\\\)( \\\\(litep2p\\\\))?\"))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
       ],
       "transformations": [
         {
@@ -325,13 +332,35 @@
             }
           }
         },
+        {
+          "id": "groupBy",
+          "filter": { "id": "byRefId", "options": "C" },
+          "options": {
+            "fields": {
+              "account": { "operation": "groupby" },
+              "name": { "operation": "aggregate", "aggregations": ["uniqueValues"] }
+            }
+          }
+        },
         { "id": "organize", "options": { "renameByName": { "account\\family": "account" } } },
         { "id": "joinByField", "options": { "byField": "account", "mode": "outerTabular" } },
         {
           "id": "organize",
           "options": {
-            "indexByName": { "account": 0, "Ipv4": 1, "Ipv6": 2, "peer_id (uniqueValues)": 3 },
-            "renameByName": { "account": "Account", "Ipv4": "IPv4", "Ipv6": "IPv6", "peer_id (uniqueValues)": "PeerId" }
+            "indexByName": {
+              "account": 0,
+              "Ipv4": 1,
+              "Ipv6": 2,
+              "peer_id (uniqueValues)": 3,
+              "name (uniqueValues)": 4
+            },
+            "renameByName": {
+              "account": "Account",
+              "Ipv4": "IPv4",
+              "Ipv6": "IPv6",
+              "peer_id (uniqueValues)": "PeerId",
+              "name (uniqueValues)": "Name"
+            }
           }
         }
       ],
@@ -339,6 +368,10 @@
       "fieldConfig": {
         "defaults": { "custom": { "filterable": true } },
         "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Account" },
+            "properties": [{ "id": "custom.width", "value": 450 }]
+          },
           {
             "matcher": { "id": "byRegexp", "options": "^IPv[46]$" },
             "properties": [
@@ -366,6 +399,10 @@
           },
           {
             "matcher": { "id": "byName", "options": "PeerId" },
+            "properties": [{ "id": "custom.width", "value": 510 }]
+          },
+          {
+            "matcher": { "id": "byRegexp", "options": "^(PeerId|Name)$" },
             "properties": [
               { "id": "custom.wrapText", "value": true },
               { "id": "custom.cellOptions", "value": { "type": "color-text" } },

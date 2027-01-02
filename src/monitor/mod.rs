@@ -9,6 +9,7 @@ use std::{cmp, pin::pin, sync::Mutex, time::Duration};
 
 use futures::{Stream, StreamExt};
 use prometheus_client::registry::Registry;
+use strum::IntoDiscriminant;
 use tokio::{sync::watch, time::Instant};
 use tokio_util::task::JoinMap;
 
@@ -20,7 +21,6 @@ use self::{
 use crate::{
     chain::{Chain, Validator, ValidatorSet},
     network::Network,
-    record::RecordStatusKind,
 };
 
 /// The longest the session goes unread. Half the check interval keeps a change of the set from
@@ -149,7 +149,7 @@ async fn check_task(
     metrics
         .check_duration
         .get_or_create(&CheckLabels {
-            record: RecordStatusKind::from(&check.record),
+            record: check.record.discriminant(),
         })
         .observe(start.elapsed().as_secs_f64());
 

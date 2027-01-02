@@ -37,7 +37,7 @@ use tokio::sync::{mpsc, oneshot};
 use self::{backoff::Backoff, event_loop::EventLoop};
 pub use self::{
     dht::{Bootnode, RecordLookup},
-    reachability::Reachability,
+    reachability::{Reachability, ReachabilityKind},
 };
 
 const STOPPED: &str = "the network event loop stopped";
@@ -148,9 +148,12 @@ enum Command {
     Probe {
         peer_id: PeerId,
         addresses: Vec<Multiaddr>,
-        dial_tx: oneshot::Sender<Result<(), DialError>>,
+        dial_tx: oneshot::Sender<DialResult>,
     },
 }
+
+/// The info is `None` when the peer took the connection but did not identify itself.
+type DialResult = Result<Option<identify::Info>, DialError>;
 
 /// One event of a running query, as the event loop forwards it to whoever started the query.
 struct Progress {

@@ -1,4 +1,4 @@
-//! Test dials that find out whether a peer takes connections.
+//! Test dials that find out whether a peer takes connections and how it identifies itself.
 
 use anyhow::Context;
 use libp2p::{Multiaddr, PeerId};
@@ -7,7 +7,8 @@ use tokio::sync::oneshot;
 use super::{Command, Network, Reachability, STOPPED, dial_error::DialFailure};
 
 impl Network {
-    /// Dial the peer only at these addresses, closing the connection at once if it comes up.
+    /// Dial the peer only at these addresses, closing the connection once the peer identifies
+    /// itself or fails to.
     pub async fn probe(
         &self,
         peer_id: PeerId,
@@ -20,7 +21,11 @@ impl Network {
 
         let dialed = dial_rx.await.context(STOPPED)?;
         match dialed {
-            Ok(()) => Ok(Reachability::Reachable),
+            Ok(info) => {
+                let agent_version = info.map(|info| info.agent_version);
+                tracing::debug!(%peer_id, ?agent_version, "probe connected");
+                Ok(Reachability::Reachable { peer_id, agent_version })
+            }
             Err(error) => {
                 tracing::debug!(%peer_id, %error, "probe failed");
                 Ok(error.reachability())

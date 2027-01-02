@@ -5,10 +5,11 @@ use std::net::SocketAddr;
 use anyhow::Context;
 use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
 use serde::Serialize;
+use strum::IntoDiscriminant;
 use time::OffsetDateTime;
 use tokio::{net::TcpListener, sync::watch};
 
-use crate::{monitor::Report, network::Reachability, record::RecordStatusKind};
+use crate::{monitor::Report, network::ReachabilityKind, record::RecordStatusKind};
 
 pub async fn serve(
     address: SocketAddr,
@@ -68,8 +69,8 @@ struct ValidatorSet {
 struct Validator {
     account: String,
     record: Option<RecordStatusKind>,
-    ipv4: Option<Reachability>,
-    ipv6: Option<Reachability>,
+    ipv4: Option<ReachabilityKind>,
+    ipv6: Option<ReachabilityKind>,
     #[serde(with = "time::serde::rfc3339::option")]
     checked_at: Option<OffsetDateTime>,
 }
@@ -81,11 +82,9 @@ impl From<&Report> for ValidatorSet {
             .iter()
             .map(|(account, check)| Validator {
                 account: account.display(report.ss58_prefix).to_string(),
-                record: check
-                    .as_ref()
-                    .map(|check| RecordStatusKind::from(&check.record)),
-                ipv4: check.as_ref().map(|check| check.ipv4),
-                ipv6: check.as_ref().map(|check| check.ipv6),
+                record: check.as_ref().map(|check| check.record.discriminant()),
+                ipv4: check.as_ref().map(|check| check.ipv4.discriminant()),
+                ipv6: check.as_ref().map(|check| check.ipv6.discriminant()),
                 checked_at: check
                     .as_ref()
                     .map(|check| check.checked_at.truncate_to_second()),
@@ -100,6 +99,7 @@ impl From<&Report> for ValidatorSet {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
+    use libp2p::PeerId;
     use serde_json::json;
     use time::OffsetDateTime;
 
@@ -117,7 +117,10 @@ mod tests {
         let unchecked = Account::Id32([1; 32]);
         let check = Check {
             record: RecordStatus::Found { peer_ids: BTreeSet::new() },
-            ipv4: Reachability::Reachable,
+            ipv4: Reachability::Reachable {
+                peer_id: PeerId::random(),
+                agent_version: None,
+            },
             ipv6: Reachability::NoPublicAddresses,
             checked_at: OffsetDateTime::from_unix_timestamp_nanos(1_797_405_888_500_000_000)
                 .unwrap(),

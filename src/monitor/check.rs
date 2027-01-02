@@ -1,17 +1,18 @@
 //! One check of one validator: what the monitor finds out about it in one go. For now that is
-//! whether it published a valid record in the DHT and which peers the record names, and whether it
-//! takes connections at the addresses it publishes in each IP family.
+//! whether it published a valid record in the DHT and which peers the record names, whether it takes
+//! connections at the addresses it publishes in each IP family, and its node's agent version.
 
-use std::{cmp, collections::HashMap};
+use std::collections::HashMap;
 
 use libp2p::{Multiaddr, PeerId};
+use strum::IntoDiscriminant;
 use time::OffsetDateTime;
 
 use crate::{
     address::Family,
     chain::Validator,
     network::{Network, Reachability},
-    record::{DhtRecord, RecordStatus, RecordStatusKind},
+    record::{DhtRecord, RecordStatus},
 };
 
 #[derive(Debug)]
@@ -20,6 +21,14 @@ pub struct Check {
     pub ipv4: Reachability,
     pub ipv6: Reachability,
     pub checked_at: OffsetDateTime,
+}
+
+impl Check {
+    pub fn agent_version(&self, peer_id: PeerId) -> Option<&str> {
+        self.ipv4
+            .agent_version(peer_id)
+            .or_else(|| self.ipv6.agent_version(peer_id))
+    }
 }
 
 pub async fn run(
@@ -44,11 +53,11 @@ pub async fn run(
 
     let record = dht_record.status();
     tracing::info!(
-        outcome = ?RecordStatusKind::from(&record),
+        outcome = ?record.discriminant(),
         versions = lookup.versions.len(),
         peers_answered = lookup.peers_answered,
-        ?ipv4,
-        ?ipv6,
+        ipv4 = ?ipv4.discriminant(),
+        ipv6 = ?ipv6.discriminant(),
         "checked",
     );
 
@@ -72,8 +81,10 @@ async fn reachability(
     for (peer_id, addresses) in peers {
         let reachability = network.probe(peer_id, addresses).await?;
 
-        best = cmp::max(best, reachability);
-        if best == Reachability::Reachable {
+        if reachability.discriminant() > best.discriminant() {
+            best = reachability;
+        }
+        if matches!(best, Reachability::Reachable { .. }) {
             break;
         }
     }

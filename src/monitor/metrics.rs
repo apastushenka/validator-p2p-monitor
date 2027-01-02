@@ -11,13 +11,13 @@ use prometheus_client::{
     },
     registry::{Registry, Unit},
 };
-use strum::IntoEnumIterator;
+use strum::{IntoDiscriminant, IntoEnumIterator};
 use tokio::sync::watch;
 
-use super::{check::Check, report::Report};
+use super::report::Report;
 use crate::{
     address,
-    network::Reachability,
+    network::ReachabilityKind,
     record::{RecordStatus, RecordStatusKind},
 };
 
@@ -39,7 +39,7 @@ impl Metrics {
 
         registry.register_with_unit(
             "check_duration",
-            "How long a check of one validator took, from the DHT lookup to the last dial, by the \
+            "How long a check of one validator took, with the DHT lookup and the dials, by the \
              status of the validator's record",
             Unit::Seconds,
             check_duration.clone(),
@@ -91,17 +91,17 @@ impl Collector for ReportCollector {
 
             let account = account.display(report.ss58_prefix).to_string();
             for (family, last) in [
-                (address::Family::Ipv4, check.ipv4),
-                (address::Family::Ipv6, check.ipv6),
+                (address::Family::Ipv4, &check.ipv4),
+                (address::Family::Ipv6, &check.ipv6),
             ] {
-                for state in Reachability::iter() {
+                for state in ReachabilityKind::iter() {
                     let labels = ReachabilityLabels {
                         account: account.clone(),
                         family,
                         state,
                     };
                     let metric = reachability.encode_family(&labels)?;
-                    let value = i64::from(state == last);
+                    let value = i64::from(state == last.discriminant());
                     ConstGauge::new(value).encode(metric)?;
                 }
             }
@@ -111,17 +111,17 @@ impl Collector for ReportCollector {
             "peer",
             "The peers that each validator's newest records name, by PeerId in the label peer_id. \
              A validator has more than one while records without a creation time name different \
-             peers, as after a node key change.",
+             peers, as after a node key change. The label agent_version is what the peer said of \
+             itself in the last check, empty if the check got none.",
             None,
             MetricType::Info,
         )?;
 
         for (account, check) in &report.validators {
-            let Some(Check {
-                record: RecordStatus::Found { peer_ids },
-                ..
-            }) = check
-            else {
+            let Some(check) = check else {
+                continue;
+            };
+            let RecordStatus::Found { peer_ids } = &check.record else {
                 continue;
             };
 
@@ -130,6 +130,7 @@ impl Collector for ReportCollector {
                 let labels = PeerLabels {
                     account: account.clone(),
                     peer_id: peer_id.to_string(),
+                    agent_version: check.agent_version(*peer_id).map(str::to_owned),
                 };
                 peer.encode_info(&labels)?;
             }
@@ -143,13 +144,14 @@ impl Collector for ReportCollector {
 struct ReachabilityLabels {
     account: String,
     family: address::Family,
-    state: Reachability,
+    state: ReachabilityKind,
 }
 
 #[derive(EncodeLabelSet)]
 struct PeerLabels {
     account: String,
     peer_id: String,
+    agent_version: Option<String>,
 }
 
 #[cfg(test)]
@@ -166,7 +168,7 @@ mod tests {
     use crate::{
         account::Account,
         monitor::{check::Check, report::Report},
-        network::Reachability,
+        network::{Reachability, ReachabilityKind},
         record::RecordStatus,
     };
 
@@ -192,7 +194,10 @@ mod tests {
     fn last_state_is_one_and_the_others_zero() {
         let check = Check {
             record: RecordStatus::Found { peer_ids: BTreeSet::new() },
-            ipv4: Reachability::Reachable,
+            ipv4: Reachability::Reachable {
+                peer_id: PeerId::random(),
+                agent_version: None,
+            },
             ipv6: Reachability::NoPublicAddresses,
             checked_at: OffsetDateTime::UNIX_EPOCH,
         };
@@ -219,15 +224,19 @@ mod tests {
             .iter()
             .filter(|sample| sample.ends_with(" 0"))
             .count();
-        assert_eq!(zeros, 2 * (Reachability::iter().count() - 1));
+        assert_eq!(zeros, 2 * (ReachabilityKind::iter().count() - 1));
     }
 
     #[test]
     fn each_peer_of_a_checked_validator_has_a_series() {
-        let peer_ids = BTreeSet::from([PeerId::random(), PeerId::random()]);
+        let identified = PeerId::random();
+        let peer_ids = BTreeSet::from([identified, PeerId::random()]);
         let check = Check {
             record: RecordStatus::Found { peer_ids: peer_ids.clone() },
-            ipv4: Reachability::Reachable,
+            ipv4: Reachability::Reachable {
+                peer_id: identified,
+                agent_version: Some("Node/v1.2.3 (name)".to_string()),
+            },
             ipv6: Reachability::NoPublicAddresses,
             checked_at: OffsetDateTime::UNIX_EPOCH,
         };
@@ -239,7 +248,16 @@ mod tests {
         let ss58 = account(0).display(0).to_string();
         let expected: Vec<_> = peer_ids
             .iter()
-            .map(|peer_id| format!(r#"{{account="{ss58}",peer_id="{peer_id}"}} 1"#))
+            .map(|peer_id| {
+                let agent_version = if *peer_id == identified {
+                    "Node/v1.2.3 (name)"
+                } else {
+                    ""
+                };
+                format!(
+                    r#"{{account="{ss58}",peer_id="{peer_id}",agent_version="{agent_version}"}} 1"#
+                )
+            })
             .collect();
         assert_eq!(samples, expected);
     }

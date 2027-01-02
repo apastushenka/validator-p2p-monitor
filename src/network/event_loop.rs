@@ -10,14 +10,14 @@ use libp2p::{
     kad::{self, Event::OutboundQueryProgressed, QueryId},
     metrics::{Metrics, Recorder},
     swarm::{
-        ConnectionId, DialError, SwarmEvent,
+        ConnectionId, SwarmEvent,
         dial_opts::{DialOpts, PeerCondition},
     },
 };
 use tokio::sync::{mpsc, oneshot};
 
 use super::{
-    Behaviour, BehaviourEvent, Command, Progress,
+    Behaviour, BehaviourEvent, Command, DialResult, Progress,
     backoff::{Backoff, Bypass},
 };
 
@@ -26,7 +26,7 @@ pub struct EventLoop {
     backoff: Backoff,
     commands_rx: mpsc::Receiver<Command>,
     pending_queries: HashMap<QueryId, mpsc::UnboundedSender<Progress>>,
-    pending_probes: HashMap<ConnectionId, (oneshot::Sender<Result<(), DialError>>, Bypass)>,
+    pending_probes: HashMap<ConnectionId, (oneshot::Sender<DialResult>, Bypass)>,
     metrics: Metrics,
 }
 
@@ -80,7 +80,7 @@ impl EventLoop {
         &mut self,
         peer_id: PeerId,
         addresses: Vec<Multiaddr>,
-        dial_tx: oneshot::Sender<Result<(), DialError>>,
+        dial_tx: oneshot::Sender<DialResult>,
     ) {
         // The probe dials the addresses itself, since a failure that the backoff holds can be many
         // minutes old.
@@ -110,8 +110,8 @@ impl EventLoop {
         match event.try_into_behaviour_event() {
             Ok(BehaviourEvent::Identify(event)) => self.handle_identify_event(event),
             Ok(BehaviourEvent::Kademlia(event)) => self.handle_kademlia_event(event),
-            Err(SwarmEvent::ConnectionEstablished { connection_id, .. }) => {
-                self.finish_probe(connection_id, Ok(()));
+            Err(SwarmEvent::ConnectionClosed { connection_id, .. }) => {
+                self.finish_probe(connection_id, Ok(None));
             }
             Err(SwarmEvent::OutgoingConnectionError { connection_id, error, .. }) => {
                 self.finish_probe(connection_id, Err(error));
@@ -122,6 +122,15 @@ impl EventLoop {
 
     fn handle_identify_event(&mut self, event: identify::Event) {
         self.metrics.record(&event);
+        match event {
+            identify::Event::Received { connection_id, info, .. } => {
+                self.finish_probe(connection_id, Ok(Some(info)));
+            }
+            identify::Event::Error { connection_id, .. } => {
+                self.finish_probe(connection_id, Ok(None));
+            }
+            identify::Event::Sent { .. } | identify::Event::Pushed { .. } => {}
+        }
     }
 
     /// Forward the event of a query to whoever started it, and forget the query after its last.
@@ -146,7 +155,7 @@ impl EventLoop {
         }
     }
 
-    fn finish_probe(&mut self, connection_id: ConnectionId, dialed: Result<(), DialError>) {
+    fn finish_probe(&mut self, connection_id: ConnectionId, dialed: DialResult) {
         let Some((dial_tx, _bypass)) = self.pending_probes.remove(&connection_id) else {
             return;
         };
